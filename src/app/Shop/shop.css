@@ -8,6 +8,7 @@
   background-color: #0d0d0d;
   padding: 2rem;
   min-height: 100vh;
+  min-height: 100dvh;
   font-family: 'Inter', sans-serif;
   box-sizing: border-box;
 }
@@ -187,7 +188,7 @@
   margin-top: 2rem;
 }
 
-.pagination span {
+.pagination span:not(.pagination-ellipsis) {
   background-color: #2e2e2e;
   color: white;
   padding: 6px 12px;
@@ -196,7 +197,7 @@
   transition: all 0.2s ease;
 }
 
-.pagination span:hover {
+.pagination span:not(.pagination-ellipsis):hover {
   background-color: #444;
 }
 
@@ -245,10 +246,17 @@
 }
 
 /* --- Mobile view --- */
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .shop-page {
     flex-direction: column;
     padding: 1rem;
+    min-height: 100dvh;
+  }
+
+  .filter-group input[type="text"],
+  .filter-group input[type="number"],
+  .filter-group select {
+    font-size: 16px;
   }
 
   .filter-toggle,
@@ -269,6 +277,7 @@
     padding: 1.5rem;
     z-index: 1000;
     overflow-y: auto;
+    overscroll-behavior: contain;
     transition: left 0.3s ease;
     box-sizing: border-box;
   }

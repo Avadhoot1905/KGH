@@ -404,9 +404,9 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
   if (isDeletedOptimistic) return null;
 
   return (
-    <div className="rounded-lg border border-[#333] shadow-lg p-6 bg-[#222] text-white transition-colors">
-      <div className="flex gap-6">
-        <div className="relative w-32 h-32 flex-shrink-0 bg-[#111] rounded-lg overflow-hidden">
+    <div className="rounded-lg border border-[#333] shadow-lg p-4 sm:p-6 bg-[#222] text-white transition-colors">
+      <div className="flex flex-col sm:flex-row gap-4 sm:gap-6">
+        <div className="relative w-full h-44 sm:w-32 sm:h-32 flex-shrink-0 bg-[#111] rounded-lg overflow-hidden">
           {primaryPhoto ? (
             <Image
               src={primaryPhoto.url}
@@ -451,7 +451,7 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
           )}
         </div>
       </div>
-      <div className="flex items-center justify-end gap-2 mt-4">
+      <div className="flex flex-wrap items-center justify-end gap-2 mt-4">
         {(() => {
           const isFeatured = (product.tag ?? "").toUpperCase().split(",").map(t => t.trim()).includes("FEATURED");
           return (

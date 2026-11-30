@@ -1,7 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
-import { usePathname, useSearchParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useCartWishlist } from "@/app/context/CartWishlistContext";
 import { FaHeart, FaRegHeart } from "react-icons/fa";
@@ -10,11 +9,9 @@ type QuickWishlistButtonProps = {
   productId: string;
 };
 
-function QuickWishlistInner({ productId }: QuickWishlistButtonProps) {
+export default function QuickWishlistButton({ productId }: QuickWishlistButtonProps) {
   const { isWishlisted, toggleWishlist, loading } = useCartWishlist();
   const { status } = useSession();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
   const router = useRouter();
 
   const wishlisted = isWishlisted(productId);
@@ -24,7 +21,7 @@ function QuickWishlistInner({ productId }: QuickWishlistButtonProps) {
     e.stopPropagation();
 
     if (status !== "authenticated") {
-      const current = pathname + (searchParams?.toString() ? `?${searchParams.toString()}` : "");
+      const current = typeof window !== "undefined" ? window.location.pathname + window.location.search : "/";
       const url = new URL(window.location.href);
       url.searchParams.set("authRequired", "1");
       url.searchParams.set("redirect", current);
@@ -55,13 +52,5 @@ function QuickWishlistInner({ productId }: QuickWishlistButtonProps) {
     >
       {wishlisted ? <FaHeart className="text-red-500" /> : <FaRegHeart />}
     </button>
-  );
-}
-
-export default function QuickWishlistButton(props: QuickWishlistButtonProps) {
-  return (
-    <Suspense fallback={<button className="quick-wishlist-btn loading" disabled><FaRegHeart className="text-gray-500" /></button>}>
-      <QuickWishlistInner {...props} />
-    </Suspense>
   );
 }

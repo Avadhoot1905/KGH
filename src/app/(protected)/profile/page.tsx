@@ -114,7 +114,7 @@ export default function ProfilePage() {
       <ProfileCompletionModal open={profileModalOpen} mode={profileComplete ? "edit" : "create"} onClose={() => setProfileModalOpen(false)} onSaved={() => { setProfileModalOpen(false); void fetchData(); }} />
       <main className="min-h-screen bg-black text-white">
         <div className="flex flex-col lg:flex-row gap-6 p-4 md:p-6">
-          <aside className="w-full lg:w-80 bg-[#111] p-6 rounded-3xl border border-gray-800 flex flex-col justify-between min-h-[520px]">
+          <aside className="w-full lg:w-80 bg-[#111] p-6 rounded-3xl border border-gray-800 flex flex-col justify-between lg:min-h-[520px]">
             <div>
               <div className="flex flex-col items-center text-center">
                 <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-red-600">
@@ -304,8 +304,8 @@ export default function ProfilePage() {
                       {getFilteredOrders().map((order) => (
                         <div key={order.id} className="bg-gray-900 rounded-3xl p-4 md:p-5">
                           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
-                            <h4 className="font-semibold">Order #{order.id}</h4>
-                            <div className="text-right">
+                            <h4 className="font-semibold break-all">Order #{order.id}</h4>
+                            <div className="text-left md:text-right">
                               <p className="text-lg font-bold">{order.total}</p>
                               <span
                                 className={`text-sm px-2 py-1 rounded-full ${

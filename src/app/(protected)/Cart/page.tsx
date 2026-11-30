@@ -347,7 +347,7 @@ export default function Cart() {
           {/* Left side - Cart Items */}
           <div className="cart-items">
             {!loading && cartItems.length > 0 && (
-              <div className="flex items-center justify-between p-3 bg-[#1a1a1a] rounded-lg border border-[#333] mb-2 text-xs font-semibold text-gray-300">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-[#1a1a1a] rounded-lg border border-[#333] mb-2 text-xs font-semibold text-gray-300">
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -398,7 +398,7 @@ export default function Cart() {
                     }`}
                   >
                     {/* Checkbox (Savana style) */}
-                    <div className="pr-3 flex items-center">
+                    <div className="cart-item-checkbox pr-3 flex items-center">
                       <input
                         type="checkbox"
                         checked={isChecked && isSelectable}
@@ -417,7 +417,7 @@ export default function Cart() {
                       />
                     </div>
 
-                    <div style={{ position: 'relative', width: '120px', height: '120px', flexShrink: 0 }}>
+                    <div className="cart-item-image-wrap">
                       <Image src={item.image} alt={item.name} className="cart-item-img" fill style={{ objectFit: 'cover' }} />
                     </div>
 

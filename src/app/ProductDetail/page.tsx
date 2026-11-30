@@ -32,11 +32,13 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
 
   if (!product) {
     return (
-      <div className="product-detail-page">
+      <div>
         <Navbar />
-        <main className="content" style={{ padding: 24 }}>
-          <h2>Product not found</h2>
-        </main>
+        <div className="product-detail-page">
+          <main className="content" style={{ padding: 24 }}>
+            <h2>Product not found</h2>
+          </main>
+        </div>
         <Footer />
       </div>
     );

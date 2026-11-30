@@ -6,7 +6,7 @@ import { CartWishlistProvider } from "@/app/context/CartWishlistContext";
 
 export default function NextAuthProvider({ children }: { children: ReactNode }) {
   return (
-    <SessionProvider>
+    <SessionProvider refetchOnWindowFocus={false}>
       <CartWishlistProvider>{children}</CartWishlistProvider>
     </SessionProvider>
   );

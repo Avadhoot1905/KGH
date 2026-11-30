@@ -73,6 +73,8 @@ function ShopContent() {
     fetchFilterOptions();
   }, []);
 
+  const searchParamsString = searchParams.toString();
+
   // Fetch products whenever search params change
   useEffect(() => {
     async function fetchProducts() {
@@ -172,7 +174,7 @@ function ShopContent() {
     }
     fetchProducts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParamsString]);
 
   // Prevent background scrolling when filter sidebar is open on mobile
   useEffect(() => {
@@ -227,15 +229,15 @@ function ShopContent() {
 
         {/* ===== MAIN CONTENT ===== */}
         <main className="content">
-          {/* Title row: mobile has a small icon button to the right, sm+ centers the title */}
-          <div className="mb-2 flex items-center justify-between sm:justify-center">
+          {/* Title row: mobile/tablet (<768px) has a filter button to the right, md+ centers the title */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 md:justify-center">
             <h2 className="m-0 text-lg font-semibold">
   {selectedCategoryName
     ? `${selectedCategoryName.toUpperCase()} COLLECTION`
     : "FIREARMS COLLECTION"}
 </h2>
             {/* mobile-only filter button */}
-            <div className="sm:hidden">
+            <div className="md:hidden">
               <button
                 onClick={() => setSidebarOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1a1a1a] border border-white/20 text-xs font-medium text-white hover:bg-white/10 focus:outline-none cursor-pointer"
@@ -439,7 +441,7 @@ function ShopContent() {
                                   <p>{`${product.calibers.map(c => c.name).join(", ")}, ${product.types.map(t => t.name).join(", ")}`}</p>
                                   <div className="product-card-bottom">
                                     <h3>{formatINR(product.price)}</h3>
-                                    <QuickAddToCartButton productId={product.id} licenseRequired={product.licenseRequired} />
+                                    <QuickAddToCartButton productId={product.id} licenseRequired={product.licenseRequired} productQuantity={product.quantity} />
                                   </div>
                                 </Link>
                               </div>
@@ -508,7 +510,7 @@ function ShopContent() {
 
                     return pages.map((p, idx) => {
                       if (typeof p === "string") {
-                        return <span key={`dots-${idx}`} style={{ color: "#777", padding: "0 4px" }}>...</span>;
+                        return <span key={`dots-${idx}`} className="pagination-ellipsis" style={{ color: "#777", padding: "0 4px", backgroundColor: "transparent", cursor: "default" }}>...</span>;
                       }
                       const isCurrent = p === current;
                       return (

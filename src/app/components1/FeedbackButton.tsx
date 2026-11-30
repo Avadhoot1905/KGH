@@ -3,16 +3,28 @@
 import { useState } from 'react';
 import './FeedbackButton.css';
 import FeedbackPopup from './FeedbackPopup';
+import AuthPopup from './AuthPopup';
+import { useSession } from 'next-auth/react';
 
 export default function FeedbackButton() {
+  const { data: session } = useSession();
   const [isPopupOpen, setIsPopupOpen] = useState(false);
+  const [showAuthPopup, setShowAuthPopup] = useState(false);
+
+  const handleClick = () => {
+    if (session?.user) {
+      setIsPopupOpen(true);
+    } else {
+      setShowAuthPopup(true);
+    }
+  };
 
   return (
     <>
       <button
         className="feedback-floating-btn"
-        onClick={() => setIsPopupOpen(true)}
-        aria-label="Give Feedback"
+        onClick={handleClick}
+        aria-label="Give Feedback / Complaints"
         title="Feedback / Complaints / Testimonials"
       >
         <svg
@@ -30,8 +42,16 @@ export default function FeedbackButton() {
       </button>
 
       {isPopupOpen && (
-        <FeedbackPopup onClose={() => setIsPopupOpen(false)} />
+        <FeedbackPopup onClose={() => setIsPopupOpen(false)} initialType="COMPLAINT" />
       )}
+
+      <AuthPopup
+        isOpen={showAuthPopup}
+        onClose={() => setShowAuthPopup(false)}
+        callbackUrl={typeof window !== "undefined" ? window.location.pathname : "/"}
+        title="Sign in to file a complaint"
+        message="Please sign in with Google to file a complaint or submit feedback."
+      />
     </>
   );
 }

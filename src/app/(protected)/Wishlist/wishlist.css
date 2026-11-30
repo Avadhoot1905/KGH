@@ -232,3 +232,54 @@
   font-size: 1rem;
   margin-top: 0.5rem;
 }
+
+/* Mobile Responsive */
+@media (max-width: 768px) {
+  .wishlist-container {
+    padding: 1rem;
+  }
+
+  .wishlist-header {
+    flex-wrap: wrap;
+    gap: 0.85rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .wishlist-header h2 {
+    font-size: 1.45rem;
+  }
+
+  .wishlist-grid {
+    gap: 1rem;
+    margin-bottom: 2rem;
+  }
+
+  .recommendations {
+    margin-top: 2rem;
+    padding-top: 1.5rem;
+  }
+
+  .recommendations h3 {
+    font-size: 1.4rem;
+    margin-bottom: 1rem;
+  }
+
+  .recommend-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 1rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .wishlist-container {
+    padding: 0.85rem;
+  }
+
+  .wishlist-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .btn-wishlist-cart {
+    flex: 1;
+  }
+}

@@ -3,16 +3,29 @@
 import { useState } from 'react';
 import './AppointmentButton.css';
 import AppointmentPopup from './AppointmentPopup';
+import AuthPopup from './AuthPopup';
+import { useSession } from 'next-auth/react';
 
 export default function AppointmentButton() {
+  const { data: session } = useSession();
   const [isPopupOpen, setIsPopupOpen] = useState(false);
+  const [showAuthPopup, setShowAuthPopup] = useState(false);
+
+  const handleClick = () => {
+    if (session?.user) {
+      setIsPopupOpen(true);
+    } else {
+      setShowAuthPopup(true);
+    }
+  };
 
   return (
     <>
       <button
         className="appointment-floating-btn"
-        onClick={() => setIsPopupOpen(true)}
+        onClick={handleClick}
         aria-label="Book Appointment"
+        title="Book Appointment"
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -34,6 +47,14 @@ export default function AppointmentButton() {
       {isPopupOpen && (
         <AppointmentPopup onClose={() => setIsPopupOpen(false)} />
       )}
+
+      <AuthPopup
+        isOpen={showAuthPopup}
+        onClose={() => setShowAuthPopup(false)}
+        callbackUrl={typeof window !== "undefined" ? window.location.pathname : "/"}
+        title="Sign in to book an appointment"
+        message="Please sign in with Google to schedule a consultation or store visit."
+      />
     </>
   );
 }

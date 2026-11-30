@@ -618,11 +618,11 @@ export default function AdminProductsClient({ products }: AdminProductsClientPro
 
           {/* Pagination Controls */}
           {totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-[#333] pt-4 mt-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-[#333] pt-4 mt-2">
               <span className="text-xs text-gray-400">
                 Page {currentPage} of {totalPages} ({filteredProducts.length} total products)
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
@@ -666,13 +666,13 @@ export default function AdminProductsClient({ products }: AdminProductsClientPro
         </div>
       )}
 
-      <section id="admin-orders-section" className="mt-10 rounded-xl border border-[#333] bg-[#111] p-6">
-        <div className="flex items-center justify-between border-b border-[#333] pb-4 mb-4">
+      <section id="admin-orders-section" className="mt-10 rounded-xl border border-[#333] bg-[#111] p-4 sm:p-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#333] pb-4 mb-4">
           <div>
             <h2 className="text-xl font-semibold">Orders &amp; Users Management</h2>
             <p className="text-sm text-gray-400">Review customer details, shipping details, and download user data.</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={handleExportUsersCSV}
               className="px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors flex items-center gap-1"
@@ -748,7 +748,7 @@ export default function AdminProductsClient({ products }: AdminProductsClientPro
                     <div className="pt-4 border-t border-[#2a2a2a] mt-4 space-y-2">
                       <p className="font-semibold text-white text-xs uppercase tracking-wide">Tracking Information</p>
                       
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <label className="block text-xs text-gray-500">
                           Carrier
                           <input
@@ -797,13 +797,13 @@ export default function AdminProductsClient({ products }: AdminProductsClientPro
       </section>
 
       {/* Returns Management Section */}
-      <section id="admin-returns-section" className="mt-10 rounded-xl border border-[#333] bg-[#111] p-6">
-        <div className="flex items-center justify-between border-b border-[#333] pb-4 mb-4">
+      <section id="admin-returns-section" className="mt-10 rounded-xl border border-[#333] bg-[#111] p-4 sm:p-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#333] pb-4 mb-4">
           <div>
             <h2 className="text-xl font-semibold">Returns Management</h2>
             <p className="text-sm text-gray-400">Review customer return requests, reasons, uploaded photos, and update their statuses.</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={handleExportReturnsCSV}
               className="px-3 py-1.5 rounded bg-green-600 hover:bg-green-700 text-white text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
@@ -879,7 +879,7 @@ export default function AdminProductsClient({ products }: AdminProductsClientPro
                           <p className="text-gray-400">
                             The return request is marked approved. You can revert this status if marked by mistake, or confirm to trigger the Razorpay API refund immediately.
                           </p>
-                          <div className="flex items-center gap-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
                             <button
                               type="button"
                               onClick={async () => {
@@ -918,13 +918,13 @@ export default function AdminProductsClient({ products }: AdminProductsClientPro
       </section>
 
       {/* Feedbacks / Complaints / Testimonials Management Section */}
-      <section id="admin-feedbacks-section" className="mt-10 rounded-xl border border-[#333] bg-[#111] p-6">
-        <div className="flex items-center justify-between border-b border-[#333] pb-4 mb-4">
+      <section id="admin-feedbacks-section" className="mt-10 rounded-xl border border-[#333] bg-[#111] p-4 sm:p-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#333] pb-4 mb-4">
           <div>
             <h2 className="text-xl font-semibold">Feedbacks, Complaints &amp; Testimonials</h2>
             <p className="text-sm text-gray-400">Review feedback submissions, log issues/complaints, and approve testimonials to display on the Home page.</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={handleExportFeedbacksCSV}
               className="px-3 py-1.5 rounded bg-green-600 hover:bg-green-700 text-white text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"

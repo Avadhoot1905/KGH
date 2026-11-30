@@ -109,7 +109,7 @@ export default async function Home() {
             Premium firearms and tactical gear for the discerning professional
           </p>
 
-          <div className="flex flex-wrap gap-4 mt-6">
+          <div className="flex flex-wrap justify-center lg:justify-start gap-4 mt-6">
             <Link href="/Shop">
               <button suppressHydrationWarning className="bg-red-500 hover:bg-red-600 px-6 py-3 font-semibold rounded">
                 SHOP NOW

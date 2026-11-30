@@ -1,26 +1,25 @@
 .appointment-floating-btn {
   position: fixed;
-  bottom: 2rem;
-  right: 2rem;
-  width: 60px;
-  height: 60px;
+  bottom: 1.5rem;
+  left: 1.5rem;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
   background: linear-gradient(135deg, #d32f2f 0%, #b71c1c 100%);
-  border: none;
+  border: 1px solid rgba(255, 255, 255, 0.2);
   color: white;
   cursor: pointer;
-  box-shadow: 0 4px 20px rgba(211, 47, 47, 0.4);
+  box-shadow: 0 4px 15px rgba(211, 47, 47, 0.4);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 999;
+  z-index: 45;
   transition: all 0.3s ease;
-  animation: float 3s ease-in-out infinite;
 }
 
 .appointment-floating-btn:hover {
   transform: scale(1.1);
-  box-shadow: 0 6px 30px rgba(211, 47, 47, 0.6);
+  box-shadow: 0 6px 25px rgba(211, 47, 47, 0.6);
   background: linear-gradient(135deg, #e53935 0%, #c62828 100%);
 }
 
@@ -29,30 +28,13 @@
 }
 
 .calendar-icon {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
 }
 
-@keyframes float {
-  0%, 100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-10px);
-  }
-}
-
-/* Responsive adjustments */
+/* Hide on mobile since Navbar already provides the Appointment action */
 @media (max-width: 768px) {
   .appointment-floating-btn {
-    width: 50px;
-    height: 50px;
-    bottom: 1.5rem;
-    right: 1.5rem;
-  }
-
-  .calendar-icon {
-    width: 24px;
-    height: 24px;
+    display: none;
   }
 }

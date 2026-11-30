@@ -41,7 +41,7 @@ export default function DeliveryEstimator() {
         <span>Delivery Estimate</span>
       </div>
       <form onSubmit={handleCheck} className="flex items-center gap-2">
-        <div className="relative flex-1">
+        <div className="relative flex-1 min-w-0">
           <MapPin className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
           <input
             type="text"
@@ -49,7 +49,7 @@ export default function DeliveryEstimator() {
             maxLength={6}
             onChange={(e) => setPincode(e.target.value)}
             placeholder="Enter Pincode (e.g. 140001 or 110001)"
-            className="w-full bg-[#111] border border-gray-700 rounded-lg pl-9 pr-3 py-2 text-white text-xs focus:outline-none focus:border-red-600"
+            className="w-full bg-[#111] border border-gray-700 rounded-lg pl-9 pr-3 py-2 text-white text-base sm:text-xs focus:outline-none focus:border-red-600"
           />
         </div>
         <button

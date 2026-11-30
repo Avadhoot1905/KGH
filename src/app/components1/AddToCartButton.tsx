@@ -97,7 +97,7 @@ function AddToCartButtonInner({ productId, disabled, className = "red", licenseR
   }
 
   return (
-    <div style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+    <div className="qty-stepper" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
       <button
         type="button"
         onClick={() => handleQuantityChange(-1)}

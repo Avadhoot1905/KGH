@@ -1,7 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
-import { usePathname, useSearchParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useCartWishlist } from "@/app/context/CartWishlistContext";
 import { FaShoppingCart, FaPlus, FaMinus } from "react-icons/fa";
@@ -12,11 +11,9 @@ type QuickAddToCartButtonProps = {
   productQuantity?: number;
 };
 
-function QuickAddToCartInner({ productId, licenseRequired, productQuantity }: QuickAddToCartButtonProps) {
+export default function QuickAddToCartButton({ productId, licenseRequired, productQuantity }: QuickAddToCartButtonProps) {
   const { getCartQuantity, updateCartQuantity, loading } = useCartWishlist();
   const { status } = useSession();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
   const router = useRouter();
 
   const quantity = getCartQuantity(productId);
@@ -26,7 +23,7 @@ function QuickAddToCartInner({ productId, licenseRequired, productQuantity }: Qu
     e.stopPropagation();
 
     if (status !== "authenticated") {
-      const current = pathname + (searchParams?.toString() ? `?${searchParams.toString()}` : "");
+      const current = typeof window !== "undefined" ? window.location.pathname + window.location.search : "/";
       const url = new URL(window.location.href);
       url.searchParams.set("authRequired", "1");
       url.searchParams.set("redirect", current);
@@ -104,13 +101,5 @@ function QuickAddToCartInner({ productId, licenseRequired, productQuantity }: Qu
         <FaPlus size={10} />
       </button>
     </div>
-  );
-}
-
-export default function QuickAddToCartButton(props: QuickAddToCartButtonProps) {
-  return (
-    <Suspense fallback={<button className="quick-cart-btn loading" disabled><FaShoppingCart className="animate-pulse" /></button>}>
-      <QuickAddToCartInner {...props} />
-    </Suspense>
   );
 }

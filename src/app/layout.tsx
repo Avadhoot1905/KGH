@@ -173,8 +173,7 @@ export default function RootLayout({
         <NextAuthProvider>
           {children}
           <ClientAuthPopup />
-          {/* Floating appointment button - commented out to avoid overlapping navigation arrow; code kept for reuse */}
-          {/* <ConditionalAppointmentButton /> */}
+          <ConditionalAppointmentButton />
           <ConditionalFeedbackButton />
         </NextAuthProvider>
       </body>
