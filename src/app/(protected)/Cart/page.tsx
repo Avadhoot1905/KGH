@@ -184,7 +184,6 @@ export default function Cart() {
     try {
       setIsProcessing(true);
       const profileResult = await getCurrentUserCheckoutDetails();
-      const addressData = profileResult.success && profileResult.data ? profileResult.data : null;
 
       if (!profileResult.success || !profileResult.data?.profileCompleted) {
         setIsProcessing(false);
@@ -227,6 +226,7 @@ export default function Cart() {
       // If order is 100% paid with wallet credits
       if (data.paidWithWallet) {
         setCartItems((prev) => prev.filter((item) => !selectedIds.has(String(item.id))));
+        void refreshCartAndWishlist();
         setIsProcessing(false);
         router.push('/Cart/success');
         return;
@@ -253,7 +253,7 @@ export default function Cart() {
         description: 'Purchase from KGH',
         image: '/logo.png', // Your logo
         handler: function (response: unknown) {
-          void handlePaymentResponse(response, addressData);
+          void handlePaymentResponse(response);
         },
         prefill: {
           name: session.user.name || '',
@@ -265,6 +265,11 @@ export default function Cart() {
         },
         modal: {
           ondismiss: function () {
+            void fetch('/api/payments/cancel', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ razorpayOrderId: data.orderId }),
+            }).catch(() => {});
             setIsProcessing(false);
             paymentAttemptedRef.current = false;
             if (paymentStep) {
@@ -290,42 +295,45 @@ export default function Cart() {
   };
 
   /**
-   * Handle payment response from Razorpay
-   * NOTE: This is NOT the source of truth!
-   * The webhook will actually verify and process the payment.
+   * Verify Razorpay signature on the server and redirect on confirmation.
    */
-  const handlePaymentResponse = async (response: unknown, profile: { fullName?: string; email?: string; phoneNumber?: string; addressLine1?: string; addressLine2?: string; city?: string; state?: string; country?: string; pincode?: string } | null) => {
+  const handlePaymentResponse = async (response: unknown) => {
     try {
-      const paymentResponse = response as { razorpay_payment_id?: string; razorpay_order_id?: string; razorpay_signature?: string };
-      if (!paymentResponse.razorpay_order_id || !paymentResponse.razorpay_payment_id) {
-        throw new Error('Invalid payment response');
+      const paymentResponse = response as {
+        razorpay_payment_id?: string;
+        razorpay_order_id?: string;
+        razorpay_signature?: string;
+      };
+      if (
+        !paymentResponse.razorpay_order_id ||
+        !paymentResponse.razorpay_payment_id ||
+        !paymentResponse.razorpay_signature
+      ) {
+        throw new Error('Invalid payment response from Razorpay');
       }
 
-      await fetch('/api/orders', {
+      const verifyRes = await fetch('/api/payments/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          razorpayOrderId: paymentResponse.razorpay_order_id,
-          razorpayPaymentId: paymentResponse.razorpay_payment_id,
-          total,
-          fullName: profile?.fullName || session?.user?.name || '',
-          email: profile?.email || session?.user?.email || '',
-          phoneNumber: profile?.phoneNumber || '',
-          addressLine1: profile?.addressLine1 || '',
-          addressLine2: profile?.addressLine2 || '',
-          landmark: '',
-          city: profile?.city || '',
-          state: profile?.state || '',
-          country: profile?.country || '',
-          pincode: profile?.pincode || '',
+          razorpay_order_id: paymentResponse.razorpay_order_id,
+          razorpay_payment_id: paymentResponse.razorpay_payment_id,
+          razorpay_signature: paymentResponse.razorpay_signature,
         }),
       });
 
+      if (!verifyRes.ok) {
+        const errData = await verifyRes.json().catch(() => ({}));
+        throw new Error(errData?.error || 'Payment verification failed');
+      }
+
       setCartItems((prev) => prev.filter((item) => !selectedIds.has(String(item.id))));
+      void refreshCartAndWishlist();
       setIsProcessing(false);
       router.push('/Cart/success');
     } catch (error) {
       console.error('Error handling payment response:', error);
+      alert(error instanceof Error ? error.message : 'Payment verification failed. Please check your order status.');
       setIsProcessing(false);
     }
   };

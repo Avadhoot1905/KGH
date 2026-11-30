@@ -57,24 +57,24 @@ export default function ProductCardGallery({
     setActiveIndex((prev) => (prev - 1 + photos.length) % photos.length);
   };
 
-  // Before interaction, render primary + preloaded 2nd photo so first click is instant;
-  // on hover/touch/click, mount remaining slides so every subsequent click is 0ms.
-  const slidesToRender = mountedAll
-    ? photos
-    : photos.slice(0, Math.min(2, photos.length));
+  // Only render the primary image initially so Shop keeps fast lazy loading;
+  // mount remaining slides as soon as the user hovers or touches the card.
+  const slidesToRender = mountedAll ? photos : [photos[activeIndex] || photos[0]];
 
   return (
     <div
       className="relative w-full overflow-hidden rounded-lg group"
       style={{ height }}
       onMouseEnter={warmAllPhotos}
+      onPointerDown={warmAllPhotos}
       onTouchStart={warmAllPhotos}
     >
       {slidesToRender.map((photo, idx) => {
-        const isActive = idx === activeIndex;
+        const slideIndex = mountedAll ? idx : activeIndex;
+        const isActive = slideIndex === activeIndex;
         return (
           <div
-            key={photo.id || idx}
+            key={photo.id || slideIndex}
             aria-hidden={!isActive}
             className={`absolute inset-0 ${isActive ? "opacity-100 z-[1]" : "opacity-0 z-0 pointer-events-none"}`}
           >
@@ -82,9 +82,9 @@ export default function ProductCardGallery({
               src={photo.url}
               alt={photo.alt ?? productName}
               fill
-              loading="eager"
-              decoding="sync"
-              quality={85}
+              loading={mountedAll ? "eager" : "lazy"}
+              decoding="async"
+              quality={80}
               sizes="(max-width: 640px) 100vw, (max-width: 1024px) 33vw, 280px"
               className="object-contain p-2 transition-transform duration-300 hover:scale-105"
             />

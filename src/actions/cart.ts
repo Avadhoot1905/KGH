@@ -25,8 +25,8 @@ export async function addToCart(productId: string, quantity: number = 1) {
     throw new Error("OUT_OF_STOCK");
   }
 
-  // Upsert cart item (increment quantity if already exists)
-  const existing = await prisma.cart.findFirst({ where: { userId, productId } });
+  // Upsert cart item (increment quantity if already exists and not removed)
+  const existing = await prisma.cart.findFirst({ where: { userId, productId, removedAt: null } });
   const currentQty = existing?.quantity ?? 0;
   const targetQty = currentQty + quantity;
 
@@ -62,7 +62,7 @@ export async function getCartQuantitiesMap(): Promise<Record<string, number>> {
   try {
     const userId = await getUserIdFromSession();
     const entries = await prisma.cart.findMany({
-      where: { userId },
+      where: { userId, removedAt: null },
       select: { productId: true, quantity: true },
     });
 
@@ -82,7 +82,7 @@ export async function getCartQuantityForProduct(productId: string) {
   try {
     const userId = await getUserIdFromSession();
     const existing = await prisma.cart.findFirst({
-      where: { userId, productId },
+      where: { userId, productId, removedAt: null },
       select: { quantity: true },
     });
     return { quantity: existing?.quantity ?? 0 };
@@ -100,7 +100,7 @@ export async function updateProductQuantityInCart(productId: string, delta: numb
   const product = await prisma.product.findUnique({ where: { id: productId }, select: { quantity: true } });
   if (!product) throw new Error("PRODUCT_NOT_FOUND");
 
-  const existing = await prisma.cart.findFirst({ where: { userId, productId }, select: { id: true, quantity: true } });
+  const existing = await prisma.cart.findFirst({ where: { userId, productId, removedAt: null }, select: { id: true, quantity: true } });
 
   if (!existing) {
     if (delta <= 0) return { quantity: 0 };
@@ -146,7 +146,7 @@ export async function getMyCartItems(): Promise<CartListItem[]> {
   if (!user) throw new Error("UNAUTHENTICATED");
 
   const entries = await prisma.cart.findMany({
-    where: { userId: user.id },
+    where: { userId: user.id, removedAt: null, product: { removedAt: null } },
     include: {
       product: {
         include: {

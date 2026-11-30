@@ -124,6 +124,12 @@ model Product {
   relatedTo       Product[] @relation("RelatedProducts")
 
   viewedBy User[] @relation("ViewedBy")
+
+  @@index([removedAt, createdAt])
+  @@index([removedAt, price])
+  @@index([removedAt, averageRating])
+  @@index([removedAt, totalReviews])
+  @@index([removedAt, quantity])
 }
 
 model Cart {
@@ -135,6 +141,9 @@ model Cart {
   removedAt DateTime?
   product   Product   @relation(fields: [productId], references: [id])
   user      User      @relation(fields: [userId], references: [id])
+
+  @@index([userId, removedAt])
+  @@index([productId])
 }
 
 model Wishlist {
@@ -144,6 +153,9 @@ model Wishlist {
   addedAt   DateTime @default(now())
   product   Product  @relation(fields: [productId], references: [id])
   user      User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, addedAt])
+  @@index([userId, productId])
 }
 
 model Category {
@@ -252,6 +264,9 @@ model Order {
   items           OrderItem[]
   payment         Payment?
   returnRequests  ReturnRequest[]
+
+  @@index([userId, status, createdAt])
+  @@index([status])
 }
 
 model OrderItem {

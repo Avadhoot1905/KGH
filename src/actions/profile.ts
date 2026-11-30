@@ -183,7 +183,7 @@ export async function createOrderFromCart() {
 
   try {
     const cartItems = await prisma.cart.findMany({
-      where: { userId: user.id },
+      where: { userId: user.id, removedAt: null, product: { removedAt: null } },
       include: { product: true },
     });
 
@@ -648,26 +648,8 @@ export async function deleteAddress(addressId: string) {
 export async function getUserWalletDetails() {
   try {
     const userId = await getUserIdFromSession();
-
-    const returnedOrders = await prisma.order.findMany({
-      where: { userId, status: "RETURNED" },
-      select: { id: true, total: true, updatedAt: true },
-    });
-
-    const returnTransactions = returnedOrders.map((o) => ({
-      id: `TX-${o.id.slice(-6)}`,
-      type: "CREDIT" as const,
-      amount: o.total,
-      description: `Refund Credit for Return Order #${o.id.slice(-6)}`,
-      date: o.updatedAt,
-    }));
-
-    const totalBalance = returnTransactions.reduce((sum, tx) => sum + tx.amount, 0);
-
-    return {
-      balance: totalBalance,
-      transactions: returnTransactions,
-    };
+    const { getUserWalletSummary } = await import("@/lib/wallet");
+    return await getUserWalletSummary(userId);
   } catch {
     return { balance: 0, transactions: [] };
   }

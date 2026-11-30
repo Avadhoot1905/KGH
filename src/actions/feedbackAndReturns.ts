@@ -7,6 +7,8 @@ import { authOptions } from "@/auth";
 import { isAdmin } from "@/lib/adminAuth";
 import { revalidatePath } from "next/cache";
 import Razorpay from "razorpay";
+import { uploadBase64ImageToStorage } from "@/lib/s3Storage";
+import { getPresignedImageUrl } from "@/lib/s3Presigner";
 
 interface TestimonialOutput {
   id: string;
@@ -139,20 +141,26 @@ export async function createReturnRequest(data: { orderId: string; reason: strin
     throw new Error("A return request has already been submitted for this order.");
   }
 
-  // Create return request
-  const returnRequest = await prisma.returnRequest.create({
-    data: {
-      orderId: data.orderId,
-      reason: data.reason,
-      photoUrl: data.photoBase64, // Mandatorily saving the base64 picture
-      status: "PENDING",
-    },
-  });
+  // Upload return photo to S3 (instead of storing raw base64 in Postgres)
+  const storedPhotoUrl = await uploadBase64ImageToStorage(data.photoBase64, "returns");
 
-  // Update order status to RETURN_REQUESTED
-  await prisma.order.update({
-    where: { id: data.orderId },
-    data: { status: "RETURN_REQUESTED" },
+  // Create return request and mark order RETURN_REQUESTED atomically
+  const returnRequest = await prisma.$transaction(async (tx) => {
+    const created = await tx.returnRequest.create({
+      data: {
+        orderId: data.orderId,
+        reason: data.reason,
+        photoUrl: storedPhotoUrl,
+        status: "PENDING",
+      },
+    });
+
+    await tx.order.update({
+      where: { id: data.orderId },
+      data: { status: "RETURN_REQUESTED" },
+    });
+
+    return created;
   });
 
   revalidatePath("/profile");
@@ -247,17 +255,19 @@ export async function getAllReturnRequests(): Promise<ReturnRequestOutput[]> {
     },
   });
 
-  return returns.map((r) => ({
-    id: r.id,
-    orderId: r.orderId,
-    reason: r.reason,
-    photoUrl: r.photoUrl,
-    status: r.status,
-    createdAt: r.createdAt,
-    customerName: r.order?.user?.name || "Anonymous",
-    customerEmail: r.order?.user?.email || "N/A",
-    totalAmount: r.order?.total || 0,
-  }));
+  return Promise.all(
+    returns.map(async (r) => ({
+      id: r.id,
+      orderId: r.orderId,
+      reason: r.reason,
+      photoUrl: await getPresignedImageUrl(r.photoUrl),
+      status: r.status,
+      createdAt: r.createdAt,
+      customerName: r.order?.user?.name || "Anonymous",
+      customerEmail: r.order?.user?.email || "N/A",
+      totalAmount: r.order?.total || 0,
+    }))
+  );
 }
 
 // Admin: Update return request status & process automatic Razorpay refund when approved
@@ -320,6 +330,18 @@ export async function processRazorpayRefundAction(orderId: string) {
     },
   });
 
+  await prisma.$transaction([
+    prisma.payment.update({
+      where: { id: order.payment.id },
+      data: { status: "REFUNDED" },
+    }),
+    prisma.order.update({
+      where: { id: order.id },
+      data: { status: "RETURNED" },
+    }),
+  ]);
+
   revalidatePath("/mod");
+  revalidatePath("/profile");
   return { success: true, refundId: refund.id };
 }

@@ -463,10 +463,20 @@ export default function ProfilePage() {
                               </p>
                             </div>
                             <div className="text-right">
-                              <span className="font-bold text-green-500 text-base">
-                                +₹{tx.amount.toLocaleString("en-IN")}
+                              <span
+                                className={`font-bold text-base ${
+                                  tx.type === "DEBIT" ? "text-red-400" : "text-green-500"
+                                }`}
+                              >
+                                {tx.type === "DEBIT" ? "-" : "+"}₹{tx.amount.toLocaleString("en-IN")}
                               </span>
-                              <p className="text-[10px] uppercase font-bold text-green-600 tracking-wider">Credited</p>
+                              <p
+                                className={`text-[10px] uppercase font-bold tracking-wider ${
+                                  tx.type === "DEBIT" ? "text-red-500" : "text-green-600"
+                                }`}
+                              >
+                                {tx.type === "DEBIT" ? "Debited" : "Credited"}
+                              </p>
                             </div>
                           </div>
                         ))}

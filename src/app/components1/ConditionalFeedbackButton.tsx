@@ -3,7 +3,8 @@
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { ArrowUp, ArrowDown } from 'lucide-react';
-import FeedbackButton from './FeedbackButton';
+// Floating feedback button - commented out (available in Navbar); kept for reuse
+// import FeedbackButton from './FeedbackButton';
 
 export default function ConditionalFeedbackButton() {
   const pathname = usePathname();
@@ -46,13 +47,12 @@ export default function ConditionalFeedbackButton() {
     window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
   };
 
-  const isModPage = pathname?.startsWith('/mod') || pathname?.startsWith('/(admin)');
   const isHomePage = pathname === '/';
 
   return (
     <>
-      {/* Floating feedback/complaint button on bottom-left */}
-      {!isModPage && <FeedbackButton />}
+      {/* Floating feedback/complaint button - commented out (available in Navbar) */}
+      {/* {!isModPage && <FeedbackButton />} */}
 
       {!isHomePage && (
         <div className="fixed bottom-4 right-4 md:bottom-6 md:right-6 z-50 flex flex-col gap-2 pointer-events-auto">

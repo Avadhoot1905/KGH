@@ -2,17 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/auth';
 import { prisma } from '@/lib/prisma';
-import crypto from 'crypto';
+import { fulfillCapturedOrder, verifyRazorpayHmacSignature } from '@/lib/orderFulfillment';
 
 /**
- * OPTIONAL: Frontend Payment Verification
- * 
- * This endpoint can be used for additional verification after payment,
- * but remember: WEBHOOK is the actual source of truth.
- * 
- * This is useful for immediate UI feedback while waiting for webhook.
+ * Verifies Razorpay checkout signature on the server and atomically fulfills the order.
+ * Shares the same idempotent transaction as the webhook so stock is never decremented twice.
  */
-
 export async function POST(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
@@ -20,9 +15,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Get user from database
     const user = await prisma.user.findUnique({
       where: { email: session.user.email },
+      select: { id: true },
     });
 
     if (!user) {
@@ -30,7 +25,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = body;
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = body ?? {};
 
     if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
       return NextResponse.json(
@@ -39,43 +34,41 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify signature
-    const text = razorpay_order_id + '|' + razorpay_payment_id;
-    const expectedSignature = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET!)
-      .update(text)
-      .digest('hex');
-
-    const isValidSignature = expectedSignature === razorpay_signature;
-
-    if (!isValidSignature) {
+    const secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!secret) {
       return NextResponse.json(
-        { error: 'Invalid signature' },
+        { error: 'Razorpay key secret is not configured' },
+        { status: 500 }
+      );
+    }
+
+    const payloadText = `${razorpay_order_id}|${razorpay_payment_id}`;
+    if (!verifyRazorpayHmacSignature(payloadText, razorpay_signature, secret)) {
+      return NextResponse.json(
+        { error: 'Invalid payment signature' },
         { status: 400 }
       );
     }
 
-    // Check if order exists and belongs to user
-    const order = await prisma.order.findFirst({
-      where: {
-        razorpayOrderId: razorpay_order_id,
-        userId: user.id,
-      },
+    const result = await fulfillCapturedOrder({
+      razorpayOrderId: razorpay_order_id,
+      razorpayPaymentId: razorpay_payment_id,
+      razorpaySignature: razorpay_signature,
+      userId: user.id,
     });
 
-    if (!order) {
+    if (!result.found) {
       return NextResponse.json(
         { error: 'Order not found' },
         { status: 404 }
       );
     }
 
-    // Return verification success
-    // NOTE: Don't update DB here - webhook will do that
     return NextResponse.json({
       verified: true,
-      message: 'Payment verification successful. Processing...',
-      orderId: order.id,
+      alreadyProcessed: result.alreadyProcessed,
+      message: 'Payment verified and order confirmed.',
+      orderId: result.orderId,
     });
   } catch (error) {
     console.error('Verification error:', error);

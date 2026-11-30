@@ -2,7 +2,13 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { fulfillCapturedOrder, verifyRazorpayHmacSignature } from '@/lib/orderFulfillment';
 
+/**
+ * Legacy-compatible order confirmation endpoint.
+ * Now strictly requires a valid Razorpay HMAC signature and delegates to idempotent fulfillment
+ * (no client-supplied total trust, no double stock decrement).
+ */
 export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions);
@@ -10,103 +16,53 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const user = await prisma.user.findUnique({ where: { email: session.user.email } });
+    const user = await prisma.user.findUnique({
+      where: { email: session.user.email },
+      select: { id: true },
+    });
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
     const body = await req.json();
-    const {
+    const razorpayOrderId = body?.razorpayOrderId || body?.razorpay_order_id;
+    const razorpayPaymentId = body?.razorpayPaymentId || body?.razorpay_payment_id;
+    const razorpaySignature = body?.razorpaySignature || body?.razorpay_signature;
+
+    if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+      return NextResponse.json(
+        { error: 'Missing required Razorpay verification fields' },
+        { status: 400 }
+      );
+    }
+
+    const secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!secret) {
+      return NextResponse.json({ error: 'Razorpay key secret not configured' }, { status: 500 });
+    }
+
+    if (!verifyRazorpayHmacSignature(`${razorpayOrderId}|${razorpayPaymentId}`, razorpaySignature, secret)) {
+      return NextResponse.json({ error: 'Invalid payment signature' }, { status: 401 });
+    }
+
+    const result = await fulfillCapturedOrder({
       razorpayOrderId,
       razorpayPaymentId,
-      total,
-      fullName,
-      email,
-      phoneNumber,
-      addressLine1,
-      addressLine2,
-      landmark,
-      city,
-      state,
-      country,
-      pincode,
-    } = body;
-
-    if (!razorpayOrderId || !razorpayPaymentId || !total) {
-      return NextResponse.json({ error: 'Missing payment details' }, { status: 400 });
-    }
-
-    const checkCountry = (country ?? user.country ?? '').trim().toLowerCase();
-    if (checkCountry && !['india', 'in'].includes(checkCountry)) {
-      return NextResponse.json({ error: 'We only deliver to India. International orders are not accepted.' }, { status: 400 });
-    }
-
-    const existing = await prisma.order.findFirst({
-      where: { razorpayOrderId, userId: user.id },
-      include: { payment: true, items: true },
+      razorpaySignature,
+      userId: user.id,
     });
 
-    if (!existing) {
+    if (!result.found) {
       return NextResponse.json({ error: 'Order not found for Razorpay payment' }, { status: 404 });
     }
 
-    const parsedTotal = Number(total);
-
-    await prisma.$transaction([
-      prisma.order.update({
-        where: { id: existing.id },
-        data: {
-          status: 'PAID',
-          fullName: fullName ?? existing.fullName ?? user.name ?? '',
-          email: email ?? existing.email ?? user.email ?? '',
-          phoneNumber: phoneNumber ?? existing.phoneNumber ?? user.phoneNumber ?? '',
-          addressLine1: addressLine1 ?? existing.addressLine1 ?? user.addressLine1 ?? '',
-          addressLine2: addressLine2 ?? existing.addressLine2 ?? user.addressLine2 ?? null,
-          landmark: landmark ?? existing.landmark ?? user.landmark ?? null,
-          city: city ?? existing.city ?? user.city ?? '',
-          state: state ?? existing.state ?? user.state ?? '',
-          country: country ?? existing.country ?? user.country ?? '',
-          pincode: pincode ?? existing.pincode ?? user.pincode ?? '',
-          total: parsedTotal || existing.total,
-        },
-      }),
-      existing.payment
-        ? prisma.payment.update({
-            where: { id: existing.payment.id },
-            data: {
-              amount: parsedTotal || existing.total,
-              currency: 'INR',
-              status: 'CAPTURED',
-              razorpayPaymentId,
-            },
-          })
-        : prisma.payment.create({
-            data: {
-              orderId: existing.id,
-              amount: parsedTotal || existing.total,
-              currency: 'INR',
-              status: 'CAPTURED',
-              razorpayPaymentId,
-            },
-          }),
-      // Decrement inventory quantity for each purchased item
-      ...existing.items.map((item) =>
-        prisma.product.update({
-          where: { id: item.productId },
-          data: {
-            quantity: {
-              decrement: item.quantity,
-            },
-          },
-        })
-      ),
-    ]);
-
-    await prisma.cart.updateMany({ where: { userId: user.id, removedAt: null }, data: { removedAt: new Date() } });
-
-    return NextResponse.json({ success: true, orderId: existing.id });
+    return NextResponse.json({
+      success: true,
+      alreadyProcessed: result.alreadyProcessed,
+      orderId: result.orderId,
+    });
   } catch (error) {
-    console.error('Failed to update order record:', error);
+    console.error('Failed to verify and fulfill order:', error);
     return NextResponse.json({ error: 'Failed to update order record' }, { status: 500 });
   }
 }

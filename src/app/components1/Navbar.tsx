@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import {
@@ -25,19 +25,33 @@ export default function Navbar() {
   const [isAppointmentOpen, setIsAppointmentOpen] = useState(false);
   const [isComplaintOpen, setIsComplaintOpen] = useState(false);
   const [showAuthPopup, setShowAuthPopup] = useState(false);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const [navHeight, setNavHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => setNavHeight(el.getBoundingClientRect().height);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   return (
-    <header
-      className="
-        sticky top-0 z-40
-        bg-black/95 backdrop-blur-md text-white
-        border-b border-white/10
-        flex flex-col md:flex-row
-        md:items-center md:justify-between
-        px-4 md:px-8 py-2.5 md:py-4
-        gap-2.5 md:gap-4
-      "
-    >
+    <>
+      <header
+        ref={headerRef}
+        className="
+          fixed top-0 left-0 right-0 z-40
+          bg-black/95 backdrop-blur-md text-white
+          border-b border-white/10
+          flex flex-col md:flex-row
+          md:items-center md:justify-between
+          px-4 md:px-8 py-2.5 md:py-4
+          gap-2.5 md:gap-4
+        "
+      >
       {/* LOGO */}
       <Link href="/" className="w-full md:w-auto text-center md:text-left">
         <div className="font-bold text-sm md:text-lg tracking-widest">
@@ -181,5 +195,11 @@ export default function Navbar() {
         message="Please sign in with Google to file a complaint or report an issue."
       />
     </header>
+      <div
+        aria-hidden="true"
+        className={navHeight ? "w-full shrink-0" : "w-full shrink-0 h-[126px] md:h-[70px]"}
+        style={navHeight ? { height: `${navHeight}px` } : undefined}
+      />
+    </>
   );
 }

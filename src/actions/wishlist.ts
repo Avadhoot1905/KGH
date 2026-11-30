@@ -116,7 +116,7 @@ export async function moveWishlistItemToCart(productId: string) {
 
   await prisma.$transaction(async (tx) => {
     await tx.wishlist.deleteMany({ where: { userId: user.id, productId } });
-    const existing = await tx.cart.findFirst({ where: { userId: user.id, productId } });
+    const existing = await tx.cart.findFirst({ where: { userId: user.id, productId, removedAt: null } });
     if (existing) {
       await tx.cart.update({ where: { id: existing.id }, data: { quantity: existing.quantity + 1 } });
     } else {
@@ -138,7 +138,7 @@ export async function moveAllWishlistToCart() {
     if (entries.length === 0) return { moved: 0 } as const;
 
     for (const entry of entries) {
-      const existing = await tx.cart.findFirst({ where: { userId: user.id, productId: entry.productId } });
+      const existing = await tx.cart.findFirst({ where: { userId: user.id, productId: entry.productId, removedAt: null } });
       if (existing) {
         await tx.cart.update({ where: { id: existing.id }, data: { quantity: existing.quantity + 1 } });
       } else {

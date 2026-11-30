@@ -3,7 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import ClientAuthPopup from "./shared/ClientAuthPopup";
 import NextAuthProvider from "./components1/NextAuthProvider";
-import ConditionalAppointmentButton from "./components1/ConditionalAppointmentButton";
+// Floating appointment button - commented out (available in Navbar); kept for reuse
+// import ConditionalAppointmentButton from "./components1/ConditionalAppointmentButton";
 import ConditionalFeedbackButton from "./components1/ConditionalFeedbackButton";
 
 const geistSans = Geist({
@@ -173,7 +174,8 @@ export default function RootLayout({
         <NextAuthProvider>
           {children}
           <ClientAuthPopup />
-          <ConditionalAppointmentButton />
+          {/* Floating appointment button - commented out (available in Navbar) */}
+          {/* <ConditionalAppointmentButton /> */}
           <ConditionalFeedbackButton />
         </NextAuthProvider>
       </body>

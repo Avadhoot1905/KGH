@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { revalidateTag } from 'next/cache';
 import { authOptions } from '@/auth';
 import { prisma } from '@/lib/prisma';
+import { getUserWalletSummary } from '@/lib/wallet';
 import Razorpay from 'razorpay';
 
 function getRazorpayInstance() {
@@ -75,6 +76,7 @@ export async function POST(req: NextRequest) {
             price: true,
             quantity: true,
             licenseRequired: true,
+            removedAt: true,
           },
         },
       },
@@ -116,8 +118,14 @@ export async function POST(req: NextRequest) {
       0
     );
 
-    // Validate stock and license required for each item
+    // Validate stock, active status, and license required for each item
     for (const item of activeCartItems) {
+      if (item.product.removedAt) {
+        return NextResponse.json(
+          { error: `"${item.product.name}" is no longer available.` },
+          { status: 400 }
+        );
+      }
       if (item.product.quantity < item.quantity) {
         return NextResponse.json(
           { error: `Insufficient stock for "${item.product.name}". Only ${item.product.quantity} items left.` },
@@ -132,12 +140,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Calculate user's wallet balance from returned orders
-    const returnedOrders = await prisma.order.findMany({
-      where: { userId, status: "RETURNED" },
-      select: { total: true }
-    });
-    const walletBalance = returnedOrders.reduce((sum, o) => sum + o.total, 0);
+    // Calculate user's accurate Store Wallet balance (credits minus prior debits & active holds)
+    const { balance: walletBalance } = await getUserWalletSummary(userId);
 
     const shipping = subtotal * 0.05; // 5% of product subtotal price
     const tax = subtotal * 0.0875;
@@ -145,10 +149,10 @@ export async function POST(req: NextRequest) {
 
     let walletApplied = 0;
     if (useWallet && walletBalance > 0) {
-      walletApplied = Math.min(walletBalance, totalBeforeWallet);
+      walletApplied = Number(Math.min(walletBalance, totalBeforeWallet).toFixed(2));
     }
 
-    const finalTotal = totalBeforeWallet - walletApplied;
+    const finalTotal = Math.max(0, totalBeforeWallet - walletApplied);
     const amountInPaise = Math.round(finalTotal * 100);
 
     const activeItemIds = activeCartItems.map((item) => item.id);
@@ -156,6 +160,27 @@ export async function POST(req: NextRequest) {
     // If final total after wallet deduction is 0 or less than ₹1 (100 paise)
     if (amountInPaise < 100) {
       const order = await prisma.$transaction(async (tx) => {
+        // Re-verify wallet balance inside transaction to prevent concurrent double-spend
+        const { balance: liveWalletBalance } = await getUserWalletSummary(userId, tx);
+        if (liveWalletBalance < walletApplied - 0.01) {
+          throw new Error('WALLET_INSUFFICIENT: Store Wallet balance changed. Please refresh and try again.');
+        }
+
+        // Atomically decrement stock first with conditional guard
+        for (const item of activeCartItems) {
+          const updated = await tx.product.updateMany({
+            where: {
+              id: item.productId,
+              removedAt: null,
+              quantity: { gte: item.quantity },
+            },
+            data: { quantity: { decrement: item.quantity } },
+          });
+          if (updated.count === 0) {
+            throw new Error(`INSUFFICIENT_STOCK: "${item.product.name}" just went out of stock.`);
+          }
+        }
+
         const newOrder = await tx.order.create({
           data: {
             userId,
@@ -175,7 +200,7 @@ export async function POST(req: NextRequest) {
             tax,
             total: 0,
             status: 'PAID',
-            razorpayOrderId: `WALLET_${Date.now()}`,
+            razorpayOrderId: `WALLET_${Date.now()}_${userId.slice(-4)}`,
             items: {
               create: activeCartItems.map((item) => ({
                 productId: item.product.id,
@@ -192,7 +217,7 @@ export async function POST(req: NextRequest) {
             amount: 0,
             currency: 'INR',
             status: 'CAPTURED',
-            razorpayPaymentId: `WALLET_PAYMENT_${Date.now()}`,
+            razorpayPaymentId: `WALLET_PAYMENT_${Date.now()}_${userId.slice(-4)}`,
           },
         });
 
@@ -200,13 +225,6 @@ export async function POST(req: NextRequest) {
           where: { id: { in: activeItemIds }, userId },
           data: { removedAt: new Date() },
         });
-
-        for (const item of activeCartItems) {
-          await tx.product.update({
-            where: { id: item.productId },
-            data: { quantity: { decrement: item.quantity } },
-          });
-        }
 
         return newOrder;
       });
@@ -307,6 +325,12 @@ export async function POST(req: NextRequest) {
     }
     console.error('❌ Error creating order:', errorMessage);
     console.error('Full error:', error);
+    if (errorMessage.startsWith('INSUFFICIENT_STOCK:') || errorMessage.startsWith('WALLET_INSUFFICIENT:')) {
+      return NextResponse.json(
+        { error: errorMessage.replace(/^(INSUFFICIENT_STOCK|WALLET_INSUFFICIENT):\s*/, '') },
+        { status: 409 }
+      );
+    }
     return NextResponse.json(
       { error: `Failed to create order: ${errorMessage}` },
       { status: 500 }
