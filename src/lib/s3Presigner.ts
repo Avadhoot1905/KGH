@@ -2,6 +2,8 @@ import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 let globalS3Client: S3Client | null = null;
+const presignCache = new Map<string, { url: string; refreshAfter: number }>();
+const MAX_CACHE_SIZE = 2000;
 
 function getS3Client(): { client: S3Client; bucketName: string } {
   const region = process.env.AWS_REGION || "eu-north-1";
@@ -22,13 +24,10 @@ export function extractS3Key(urlOrKey: string): string | null {
   const trimmed = urlOrKey.trim();
   if (!trimmed) return null;
 
-  // Handles http(s)://...s3...amazonaws.com/uploads/...
-  // or https://bucketname.s3.region.amazonaws.com/key
   if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
     try {
       const parsed = new URL(trimmed);
       if (parsed.hostname.includes("amazonaws.com")) {
-        // Pathname starts with '/', so remove leading '/'
         const key = parsed.pathname.substring(1);
         return key ? decodeURIComponent(key) : null;
       }
@@ -38,26 +37,30 @@ export function extractS3Key(urlOrKey: string): string | null {
     }
   }
 
-  // If local path starting with '/' or relative path
   if (trimmed.startsWith("/")) {
     return null;
   }
 
-  // Plain S3 key (e.g., uploads/123-abc.jpg)
   return trimmed;
 }
 
 /**
  * Converts a raw image URL/key to a private S3 presigned GET URL.
- * Returns the original URL/string if it is local or invalid.
+ * Caches each presigned URL for half of `expiresIn` so browser/Next.js/CDN caches hit consistently.
  */
 export async function getPresignedImageUrl(urlOrKey: string, expiresIn = 3600): Promise<string> {
   if (!urlOrKey) return urlOrKey;
 
   const key = extractS3Key(urlOrKey);
   if (!key) {
-    // Return original string if not an S3 key (e.g., /next.svg, local path, etc.)
     return urlOrKey;
+  }
+
+  const cacheKey = `${key}:${expiresIn}`;
+  const now = Date.now();
+  const cached = presignCache.get(cacheKey);
+  if (cached && now < cached.refreshAfter) {
+    return cached.url;
   }
 
   try {
@@ -68,6 +71,16 @@ export async function getPresignedImageUrl(urlOrKey: string, expiresIn = 3600): 
     });
 
     const presignedUrl = await getSignedUrl(client, command, { expiresIn });
+
+    if (presignCache.size >= MAX_CACHE_SIZE) {
+      presignCache.clear();
+    }
+    // Refresh after 50% of TTL (e.g., 30 minutes for a 1-hour signature)
+    presignCache.set(cacheKey, {
+      url: presignedUrl,
+      refreshAfter: now + Math.max(60_000, Math.floor((expiresIn * 1000) / 2)),
+    });
+
     return presignedUrl;
   } catch (error) {
     console.error("Error generating presigned GET URL for key:", key, error);

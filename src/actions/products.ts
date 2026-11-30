@@ -3,11 +3,25 @@
 import { Prisma } from "@prisma/client";
 import { isAdmin } from "@/lib/adminAuth";
 import { prisma } from "@/lib/prisma";
-import { unstable_cache } from "next/cache";
+import { unstable_cache, revalidatePath, revalidateTag } from "next/cache";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/auth";
 import fs from "fs/promises";
 import path from "path";
 
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+
+function revalidateCatalogCaches(productId?: string) {
+  revalidateTag("products");
+  revalidateTag("filter-options");
+  revalidateTag("search-index");
+  revalidatePath("/mod");
+  revalidatePath("/Shop");
+  revalidatePath("/");
+  if (productId) {
+    revalidatePath(`/ProductDetail/${productId}`);
+  }
+}
 
 // Allowed mime types and maximum file size (5MB)
 const ALLOWED_IMAGE_TYPES = new Set([
@@ -198,7 +212,7 @@ const baseInclude = {
   types: { select: { id: true, name: true } },
   calibers: { select: { id: true, name: true } },
   categories: { select: { id: true, name: true } },
-  photos: { select: { id: true, url: true, alt: true, isPrimary: true } },
+  photos: { select: { id: true, url: true, alt: true, isPrimary: true, position: true }, orderBy: { position: "asc" } },
 } as const;
 
 function buildWhere(filters?: ProductFilters): Prisma.ProductWhereInput {
@@ -292,48 +306,71 @@ async function presignProductListItem<T extends ProductListItem>(product: T): Pr
 
 export async function getProducts(query?: ProductQuery): Promise<PaginatedProducts> {
   const filters = query?.filters;
-  const where = buildWhere(filters);
-  const orderBy = buildOrder(filters) ?? { createdAt: "desc" };
   const page = Math.max(1, query?.page ?? 1);
   const pageSize = Math.max(1, Math.min(100, query?.pageSize ?? 20));
-  const skip = (page - 1) * pageSize;
-  const take = pageSize;
+  const cacheKey = JSON.stringify({ filters: filters ?? null, page, pageSize });
 
-  try {
-    const [total, products] = await Promise.all([
-      prisma.product.count({ where }),
-      prisma.product.findMany({ where, include: baseInclude, orderBy, skip, take }),
-    ]);
+  return unstable_cache(
+    async () => {
+      const where = buildWhere(filters);
+      const orderBy = buildOrder(filters) ?? { createdAt: "desc" };
+      const skip = (page - 1) * pageSize;
+      const take = pageSize;
 
-    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      try {
+        const [total, products] = await Promise.all([
+          prisma.product.count({ where }),
+          prisma.product.findMany({ where, include: baseInclude, orderBy, skip, take }),
+        ]);
 
-    const presignedItems = await Promise.all(
-      (products as unknown as ProductListItem[]).map((p) => presignProductListItem(p))
-    );
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-    return {
-      items: presignedItems,
-      total,
-      page,
-      pageSize,
-      totalPages,
-    };
-  } catch (error) {
-    console.warn("Failed to fetch products from database:", error instanceof Error ? error.message : String(error));
-    return {
-      items: [],
-      total: 0,
-      page,
-      pageSize,
-      totalPages: 0,
-    };
-  }
+        const presignedItems = await Promise.all(
+          (products as unknown as ProductListItem[]).map((p) => presignProductListItem(p))
+        );
+
+        return {
+          items: presignedItems,
+          total,
+          page,
+          pageSize,
+          totalPages,
+        };
+      } catch (error) {
+        console.warn("Failed to fetch products from database:", error instanceof Error ? error.message : String(error));
+        return {
+          items: [],
+          total: 0,
+          page,
+          pageSize,
+          totalPages: 0,
+        };
+      }
+    },
+    ["products-query", cacheKey],
+    { revalidate: 120, tags: ["products"] }
+  )();
 }
 
 // Back-compat wrappers (can be removed after consumers migrate)
 export async function getAllProducts(): Promise<ProductListItem[]> {
-  const result = await getProducts({ page: 1, pageSize: 50 });
+  const result = await getProducts({ page: 1, pageSize: 100 });
   return result.items;
+}
+
+export async function getAdminProducts(): Promise<ProductListItem[]> {
+  const products = await prisma.product.findMany({
+    where: { removedAt: null },
+    include: {
+      ...baseInclude,
+      relatedProducts: { select: { id: true, name: true } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return Promise.all(
+    (products as unknown as ProductListItem[]).map((p) => presignProductListItem(p))
+  );
 }
 
 export async function getFilteredProducts(filters?: ProductFilters): Promise<ProductListItem[]> {
@@ -364,8 +401,8 @@ export type FilterOptions = {
 
 export async function getProductById(productId: string): Promise<ProductListItem | null> {
   if (!productId) return null;
-  const product = await prisma.product.findUnique({
-    where: { id: productId },
+  const product = await prisma.product.findFirst({
+    where: { id: productId, removedAt: null },
     include: baseInclude,
   });
   if (!product) return null;
@@ -391,6 +428,7 @@ export async function getRelatedProductsWithDetails(productId: string): Promise<
     const relatedProducts = await prisma.product.findMany({
       where: {
         id: { in: ids },
+        removedAt: null,
       },
       include: baseInclude,
     });
@@ -415,6 +453,7 @@ export async function getSearchIndex() {
   return unstable_cache(
     async () => {
       const products = await prisma.product.findMany({
+        where: { removedAt: null },
         select: {
           id: true,
           name: true,
@@ -445,10 +484,6 @@ export async function getSearchIndex() {
 }
 
 // Server action to update a product (admin-only)
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/auth";
-import { revalidatePath } from "next/cache";
-
 export async function updateProductAction(
   productId: string,
   formData: FormData
@@ -468,11 +503,17 @@ export async function updateProductAction(
   const priceStr = (formData.get("price") as string) ?? undefined;
   const quantityStr = (formData.get("quantity") as string) ?? undefined;
   const licenseRequiredStr = (formData.get("licenseRequired") as string) ?? undefined;
-  const tag = (formData.get("tag") as string) || null;
-  const brandName = (formData.get("brandName") as string)?.trim() ?? undefined;
-  const typeName = (formData.get("typeName") as string)?.trim() ?? undefined;
-  const caliberName = (formData.get("caliberName") as string)?.trim() ?? undefined;
-  const categoryName = (formData.get("categoryName") as string)?.trim() ?? undefined;
+  const hasLicenseField = formData.has("licenseRequired") || formData.has("name");
+  const tag = formData.has("tag") ? ((formData.get("tag") as string) || null) : undefined;
+  const hasBrand = formData.has("brandName");
+  const hasType = formData.has("typeName");
+  const hasCaliber = formData.has("caliberName");
+  const hasCategory = formData.has("categoryName");
+  const brandName = (formData.get("brandName") as string)?.trim() ?? "";
+  const rawTypeName = (formData.get("typeName") as string)?.trim() ?? "";
+  const typeName = rawTypeName ? formatTypeName(rawTypeName) : "";
+  const caliberName = (formData.get("caliberName") as string)?.trim() ?? "";
+  const categoryName = (formData.get("categoryName") as string)?.trim() ?? "";
   const relatedProductIds = (formData.get("relatedProductIds") as string) ?? undefined;
   const photoMetaStr = formData.get("photoMeta") as string | null;
   const newPhotoFiles = formData.getAll("photos") as unknown as File[];
@@ -496,42 +537,33 @@ export async function updateProductAction(
   if (typeof description === "string") data.description = description;
   if (typeof priceStr === "string" && priceStr.trim() !== "") data.price = Number(priceStr);
   if (typeof quantityStr === "string" && quantityStr.trim() !== "") data.quantity = Number(quantityStr);
-  if (typeof licenseRequiredStr === "string") data.licenseRequired = licenseRequiredStr === "on" || licenseRequiredStr === "true";
-  if (tag !== null && tag !== undefined && tag !== "") data.tag = tag; else if (tag === "") data.tag = null;
+  if (hasLicenseField) {
+    data.licenseRequired = licenseRequiredStr === "on" || licenseRequiredStr === "true";
+  }
+  if (tag !== undefined) {
+    data.tag = tag && tag.trim() !== "" ? tag.trim() : null;
+  }
 
-  // Find or create entities by name if provided
-  if (brandName) {
-    const brand = await prisma.brand.upsert({
-      where: { name: brandName },
-      update: {},
-      create: { name: brandName },
-    });
-    data.brands = { set: [{ id: brand.id }] };
-  }
-  if (typeName) {
-    const type = await prisma.type.upsert({
-      where: { name: typeName },
-      update: {},
-      create: { name: typeName },
-    });
-    data.types = { set: [{ id: type.id }] };
-  }
-  if (caliberName) {
-    const caliber = await prisma.caliber.upsert({
-      where: { name: caliberName },
-      update: {},
-      create: { name: caliberName },
-    });
-    data.calibers = { set: [{ id: caliber.id }] };
-  }
-  if (categoryName) {
-    const category = await prisma.category.upsert({
-      where: { name: categoryName },
-      update: {},
-      create: { name: categoryName },
-    });
-    data.categories = { set: [{ id: category.id }] };
-  }
+  // Upsert entities in parallel
+  const [brand, type, caliber, category] = await Promise.all([
+    hasBrand && brandName
+      ? prisma.brand.upsert({ where: { name: brandName }, update: {}, create: { name: brandName } })
+      : Promise.resolve(null),
+    hasType && typeName
+      ? prisma.type.upsert({ where: { name: typeName }, update: {}, create: { name: typeName } })
+      : Promise.resolve(null),
+    hasCaliber && caliberName
+      ? prisma.caliber.upsert({ where: { name: caliberName }, update: {}, create: { name: caliberName } })
+      : Promise.resolve(null),
+    hasCategory && categoryName
+      ? prisma.category.upsert({ where: { name: categoryName }, update: {}, create: { name: categoryName } })
+      : Promise.resolve(null),
+  ]);
+
+  if (hasBrand) data.brands = { set: brand ? [{ id: brand.id }] : [] };
+  if (hasType) data.types = { set: type ? [{ id: type.id }] : [] };
+  if (hasCaliber) data.calibers = { set: caliber ? [{ id: caliber.id }] : [] };
+  if (hasCategory) data.categories = { set: category ? [{ id: category.id }] : [] };
 
   // Handle related products
   if (relatedProductIds !== undefined) {
@@ -559,63 +591,63 @@ export async function updateProductAction(
       console.error("Failed to parse photoMeta", e);
     }
 
-    // 1. Process new uploads and existing updates first (so S3 upload failures abort early without deleting existing images)
-    const newUploadsToCreate: Array<{ url: string; alt: string; isPrimary: boolean; position: number }> = [];
-
-    for (const item of photoMeta) {
-      if (typeof item.tempIndex === "number") {
+    // 1. Upload new photos in parallel (so S3 upload failures abort early without deleting existing images)
+    const uploadTasks = photoMeta
+      .filter((item): item is PhotoMetaItem & { tempIndex: number } => typeof item.tempIndex === "number")
+      .map(async (item) => {
         const file = newPhotoFiles[item.tempIndex];
         if (file && typeof file === "object" && "arrayBuffer" in file && file.size > 0) {
           const publicUrl = await uploadImage(file, item.tempIndex);
-          newUploadsToCreate.push({
+          return {
             url: publicUrl,
             alt: name || "product image",
             isPrimary: item.isPrimary,
             position: item.position,
-          });
+            productId,
+          };
         }
-      }
-    }
-
-    // 2. Delete photos not present in photoMeta after successful S3 uploads
-    const currentDbPhotos = await prisma.photo.findMany({
-      where: { productId },
-    });
-
-    const remainingIds = photoMeta.map(p => p.id).filter(Boolean) as string[];
-    const deletedPhotos = currentDbPhotos.filter(dbP => !remainingIds.includes(dbP.id));
-    if (deletedPhotos.length > 0) {
-      for (const photo of deletedPhotos) {
-        await deleteS3Image(photo.url);
-      }
-      await prisma.photo.deleteMany({
-        where: { id: { in: deletedPhotos.map(p => p.id) } },
+        return null;
       });
+
+    const [uploadedResults, currentDbPhotos] = await Promise.all([
+      Promise.all(uploadTasks),
+      prisma.photo.findMany({ where: { productId } }),
+    ]);
+
+    const newUploadsToCreate = uploadedResults.filter((r): r is NonNullable<typeof r> => r !== null);
+
+    // 2. Delete removed photos in parallel after successful S3 uploads
+    const remainingIds = new Set(photoMeta.map(p => p.id).filter(Boolean) as string[]);
+    const deletedPhotos = currentDbPhotos.filter(dbP => !remainingIds.has(dbP.id));
+    if (deletedPhotos.length > 0) {
+      await Promise.all([
+        ...deletedPhotos.map((photo) => deleteS3Image(photo.url)),
+        prisma.photo.deleteMany({
+          where: { id: { in: deletedPhotos.map(p => p.id) } },
+        }),
+      ]);
     }
 
-    // 3. Update existing photos in DB
-    for (const item of photoMeta) {
-      if (item.id) {
-        await prisma.photo.update({
+    // 3 & 4. Update existing photos and create newly uploaded photos in parallel
+    const dbPhotoUpdates = photoMeta
+      .filter((item): item is PhotoMetaItem & { id: string } => Boolean(item.id))
+      .map((item) =>
+        prisma.photo.update({
           where: { id: item.id },
           data: {
             isPrimary: item.isPrimary,
             position: item.position,
           },
-        });
-      }
-    }
+        })
+      );
 
-    // 4. Save newly uploaded photo DB records
-    for (const newPhoto of newUploadsToCreate) {
-      await prisma.photo.create({
-        data: {
-          ...newPhoto,
-          productId,
-        },
-      });
-    }
-  } else {
+    await Promise.all([
+      ...dbPhotoUpdates,
+      newUploadsToCreate.length > 0
+        ? prisma.photo.createMany({ data: newUploadsToCreate })
+        : Promise.resolve(),
+    ]);
+  } else if (formData.has("existingPhotos") || newPhotoFiles.length > 0) {
     // Fallback/Legacy photo upload logic
     let nextPosition = 0;
     let hasPrimary = false;
@@ -632,64 +664,55 @@ export async function updateProductAction(
       }
     }
 
-    // Upload new photos first
-    const newUploadsToCreate: Array<{ url: string; alt: string; isPrimary: boolean; position: number }> = [];
-    for (let i = 0; i < newPhotoFiles.length; i++) {
-      const file = newPhotoFiles[i];
-      if (file && typeof file === "object" && "arrayBuffer" in file && file.size > 0) {
-        const publicUrl = await uploadImage(file, i);
-        const isPrimary = !hasPrimary;
-        if (isPrimary) hasPrimary = true;
+    const validFiles = newPhotoFiles.filter(
+      (file) => file && typeof file === "object" && "arrayBuffer" in file && file.size > 0
+    );
 
-        newUploadsToCreate.push({
-          url: publicUrl,
-          alt: name || "product image",
-          isPrimary,
-          position: nextPosition++,
-        });
-      }
-    }
+    const [uploadedUrls, currentDbPhotos] = await Promise.all([
+      Promise.all(validFiles.map((file, i) => uploadImage(file, i))),
+      prisma.photo.findMany({ where: { productId } }),
+    ]);
 
-    const currentDbPhotos = await prisma.photo.findMany({
-      where: { productId },
+    const newUploadsToCreate = uploadedUrls.map((publicUrl) => {
+      const isPrimary = !hasPrimary;
+      if (isPrimary) hasPrimary = true;
+      return {
+        url: publicUrl,
+        alt: name || "product image",
+        isPrimary,
+        position: nextPosition++,
+        productId,
+      };
     });
 
-    const remainingIds = existingPhotos.map(p => p.id).filter(Boolean);
-    const deletedPhotos = currentDbPhotos.filter(dbP => !remainingIds.includes(dbP.id));
+    const remainingIds = new Set(existingPhotos.map(p => p.id).filter(Boolean));
+    const deletedPhotos = currentDbPhotos.filter(dbP => !remainingIds.has(dbP.id));
     
     if (deletedPhotos.length > 0) {
-      for (const photo of deletedPhotos) {
-        await deleteS3Image(photo.url);
-      }
-      await prisma.photo.deleteMany({
-        where: { id: { in: deletedPhotos.map(p => p.id) } },
-      });
+      await Promise.all([
+        ...deletedPhotos.map((photo) => deleteS3Image(photo.url)),
+        prisma.photo.deleteMany({
+          where: { id: { in: deletedPhotos.map(p => p.id) } },
+        }),
+      ]);
     }
 
-    for (const p of existingPhotos) {
-      if (p.id) {
-        await prisma.photo.update({
-          where: { id: p.id },
-          data: {
-            isPrimary: p.isPrimary,
-            position: p.position,
-          },
-        });
-      }
-    }
-
-    for (const newPhoto of newUploadsToCreate) {
-      await prisma.photo.create({
-        data: {
-          ...newPhoto,
-          productId,
-        },
-      });
-    }
+    await Promise.all([
+      ...existingPhotos
+        .filter((p) => Boolean(p.id))
+        .map((p) =>
+          prisma.photo.update({
+            where: { id: p.id },
+            data: { isPrimary: p.isPrimary, position: p.position },
+          })
+        ),
+      newUploadsToCreate.length > 0
+        ? prisma.photo.createMany({ data: newUploadsToCreate })
+        : Promise.resolve(),
+    ]);
   }
 
-  // Revalidate the admin products page
-  revalidatePath("/mod");
+  revalidateCatalogCaches(productId);
 }
 
 // Delete a product (admin-only)
@@ -709,15 +732,15 @@ export async function deleteProductAction(productId: string) {
     select: { url: true },
   });
 
-  for (const photo of photos) {
-    await deleteS3Image(photo.url);
-  }
+  await Promise.all([
+    ...photos.map((photo) => deleteS3Image(photo.url)),
+    prisma.product.update({
+      where: { id: productId },
+      data: { removedAt: new Date() },
+    }),
+  ]);
 
-  await prisma.product.update({
-    where: { id: productId },
-    data: { removedAt: new Date() },
-  });
-  revalidatePath("/mod");
+  revalidateCatalogCaches(productId);
 }
 
 // Get all products for selectors (admin-only)
@@ -733,6 +756,7 @@ export async function getAllProductsForSelector() {
   }
 
   const products = await prisma.product.findMany({
+    where: { removedAt: null },
     select: {
       id: true,
       name: true,
@@ -841,7 +865,23 @@ export async function getAllCategoriesForSelector() {
   return categories.map((c: { name: string }) => c.name);
 }
 
-// Get all available tags (including enum values and any custom ones if needed)
+function splitTags(tagStr: string | null | undefined): string[] {
+  if (!tagStr) return [];
+  return tagStr
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
+function formatTypeName(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase()
+    .replace(/(^|\s)\S/g, (ch) => ch.toUpperCase());
+}
+
+// Get all available tags (including enum values and any custom ones)
 export async function getAllTagsForSelector() {
   const session = await getServerSession(authOptions);
   if (!session?.user?.email) {
@@ -853,28 +893,99 @@ export async function getAllTagsForSelector() {
     throw new Error("Forbidden");
   }
 
-  // Return the enum values plus any custom tags found in the database
-  const enumTags = ["NEW", "TOP_SELLER"];
-  
-  // Get unique tags from existing products
+  const enumTags = ["NEW", "TOP_SELLER", "FEATURED"];
+
   const customTags = await prisma.product.findMany({
     where: {
-      tag: {
-        not: null,
-      },
+      removedAt: null,
+      tag: { not: null },
     },
-    select: {
-      tag: true,
-    },
-    distinct: ["tag"],
+    select: { tag: true },
   });
 
-  const allTags = [...new Set([...enumTags, ...customTags.map((p: { tag: string | null }) => p.tag).filter(Boolean)])];
-  return allTags as string[];
+  const allTags = new Set<string>(enumTags);
+  for (const row of customTags) {
+    for (const part of splitTags(row.tag)) {
+      allTags.add(part);
+    }
+  }
+  return Array.from(allTags).sort();
 }
 
-// Add a new tag (admin-only) - Note: This is more of a validation function
-// since tags are stored directly on products
+export type AdminCatalogAttributeItem = {
+  name: string;
+  count: number;
+};
+
+export type AdminCatalogOverview = {
+  products: { id: string; name: string }[];
+  brands: AdminCatalogAttributeItem[];
+  types: AdminCatalogAttributeItem[];
+  calibers: AdminCatalogAttributeItem[];
+  categories: AdminCatalogAttributeItem[];
+  tags: AdminCatalogAttributeItem[];
+};
+
+// Single-roundtrip admin metadata loader (eliminates 6 separate auth + query requests)
+export async function getAdminCatalogOverview(): Promise<AdminCatalogOverview> {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.email) throw new Error("Unauthorized");
+  const userIsAdmin = await isAdmin(session.user.email);
+  if (!userIsAdmin) throw new Error("Forbidden");
+
+  const [products, brands, types, calibers, categories, taggedProducts] = await Promise.all([
+    prisma.product.findMany({
+      where: { removedAt: null },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.brand.findMany({
+      select: { name: true, _count: { select: { products: { where: { removedAt: null } } } } },
+      orderBy: { name: "asc" },
+    }),
+    prisma.type.findMany({
+      select: { name: true, _count: { select: { products: { where: { removedAt: null } } } } },
+      orderBy: { name: "asc" },
+    }),
+    prisma.caliber.findMany({
+      select: { name: true, _count: { select: { products: { where: { removedAt: null } } } } },
+      orderBy: { name: "asc" },
+    }),
+    prisma.category.findMany({
+      select: { name: true, _count: { select: { products: { where: { removedAt: null } } } } },
+      orderBy: { name: "asc" },
+    }),
+    prisma.product.findMany({
+      where: { removedAt: null, tag: { not: null } },
+      select: { tag: true },
+    }),
+  ]);
+
+  const tagCounts = new Map<string, number>([
+    ["NEW", 0],
+    ["TOP_SELLER", 0],
+    ["FEATURED", 0],
+  ]);
+  for (const row of taggedProducts) {
+    const uniqueForProduct = new Set(splitTags(row.tag));
+    for (const tag of uniqueForProduct) {
+      tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+    }
+  }
+
+  return {
+    products,
+    brands: brands.map((b) => ({ name: b.name, count: b._count.products })),
+    types: types.map((t) => ({ name: t.name, count: t._count.products })),
+    calibers: calibers.map((c) => ({ name: c.name, count: c._count.products })),
+    categories: categories.map((c) => ({ name: c.name, count: c._count.products })),
+    tags: Array.from(tagCounts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+// Add a new tag (admin-only)
 export async function addNewTagAction(tagName: string, bypassDuplicate: boolean = false) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.email) {
@@ -892,29 +1003,32 @@ export async function addNewTagAction(tagName: string, bypassDuplicate: boolean 
     throw new Error("Tag name cannot be empty");
   }
 
-  // Validate tag format (alphanumeric and underscores only)
   if (!/^[A-Z0-9_]+$/.test(normalizedTag)) {
     throw new Error("Tag can only contain letters, numbers, and underscores");
   }
 
   if (!bypassDuplicate) {
-    // Check if a tag with the same spelling exists (case-insensitive duplicate check)
     const existingTagsResult = await prisma.product.findMany({
-      where: {
-        tag: { not: null }
-      },
+      where: { removedAt: null, tag: { not: null } },
       select: { tag: true },
-      distinct: ["tag"]
     });
 
-    const matchingTag = existingTagsResult.find(p => p.tag?.toLowerCase() === normalizedTag.toLowerCase() || p.tag?.toLowerCase() === tagName.trim().toLowerCase());
-    if (matchingTag && matchingTag.tag) {
-      throw new Error(`Tag "${matchingTag.tag}" already exists.`);
+    const existingParts = new Set<string>();
+    for (const row of existingTagsResult) {
+      for (const part of splitTags(row.tag)) {
+        existingParts.add(part);
+      }
     }
 
-    // Also verify against defaults
-    const defaults = ["NEW", "TOP_SELLER"];
-    if (defaults.some(d => d.toLowerCase() === normalizedTag.toLowerCase())) {
+    const matchingTag = Array.from(existingParts).find(
+      (t) => t.toLowerCase() === normalizedTag.toLowerCase() || t.toLowerCase() === tagName.trim().toLowerCase()
+    );
+    if (matchingTag) {
+      throw new Error(`Tag "${matchingTag}" already exists.`);
+    }
+
+    const defaults = ["NEW", "TOP_SELLER", "FEATURED"];
+    if (defaults.some((d) => d.toLowerCase() === normalizedTag.toLowerCase())) {
       throw new Error(`Tag "${normalizedTag}" already exists as a default option.`);
     }
   }
@@ -941,7 +1055,8 @@ export async function createProductAction(formData: FormData) {
   const licenseRequiredStr = (formData.get("licenseRequired") as string | null) || null;
   const tag = ((formData.get("tag") as string | null)?.trim() || "") || null;
   const brandName = (formData.get("brandName") as string | null)?.trim() || "";
-  const typeName = (formData.get("typeName") as string | null)?.trim() || "";
+  const rawTypeName = (formData.get("typeName") as string | null)?.trim() || "";
+  const typeName = rawTypeName ? formatTypeName(rawTypeName) : "";
   const caliberName = (formData.get("caliberName") as string | null)?.trim() || "";
   const categoryName = (formData.get("categoryName") as string | null)?.trim() || "";
   const photoFiles = formData.getAll("photos") as unknown as File[];
@@ -956,7 +1071,7 @@ export async function createProductAction(formData: FormData) {
   if (!Number.isFinite(price) || price < 0) throw new Error("Invalid price");
   if (!Number.isInteger(quantity) || quantity < 0) throw new Error("Invalid quantity");
 
-  // Find or create Brand, Type, Caliber, and Category by name
+  // Find or create Brand, Type, Caliber, and Category in parallel
   const [brand, type, caliber, category] = await Promise.all([
     prisma.brand.upsert({
       where: { name: brandName },
@@ -1008,7 +1123,6 @@ export async function createProductAction(formData: FormData) {
     categories: { connect: [{ id: category.id }] },
   };
 
-  // Handle related products
   if (relatedProductIds) {
     const ids = relatedProductIds.split(",").filter(Boolean);
     if (ids.length > 0) {
@@ -1018,9 +1132,9 @@ export async function createProductAction(formData: FormData) {
     }
   }
 
-  // Handle multiple image uploads with photoMeta if present
+  // Upload multiple images in parallel
   const photoMetaStr = formData.get("photoMeta") as string | null;
-  const photosToCreate: Array<{ url: string; alt?: string | null; isPrimary: boolean; position: number }> = [];
+  let photosToCreate: Array<{ url: string; alt?: string | null; isPrimary: boolean; position: number }> = [];
   
   if (photoMetaStr) {
     type PhotoMetaItem = {
@@ -1035,31 +1149,38 @@ export async function createProductAction(formData: FormData) {
       console.error("Failed to parse photoMeta in create action", e);
     }
 
-    for (const item of photoMeta) {
-      const file = photoFiles[item.tempIndex];
-      if (file && typeof file === "object" && "arrayBuffer" in file && file.size > 0) {
-        const publicUrl = await uploadImage(file, item.tempIndex);
-        photosToCreate.push({
-          url: publicUrl,
-          alt: `${name} ${item.position + 1}`,
-          isPrimary: item.isPrimary,
-          position: item.position,
-        });
-      }
-    }
+    const uploaded = await Promise.all(
+      photoMeta.map(async (item) => {
+        const file = photoFiles[item.tempIndex];
+        if (file && typeof file === "object" && "arrayBuffer" in file && file.size > 0) {
+          const publicUrl = await uploadImage(file, item.tempIndex);
+          return {
+            url: publicUrl,
+            alt: `${name} ${item.position + 1}`,
+            isPrimary: item.isPrimary,
+            position: item.position,
+          };
+        }
+        return null;
+      })
+    );
+    photosToCreate = uploaded.filter((p): p is NonNullable<typeof p> => p !== null);
   } else {
-    for (let i = 0; i < photoFiles.length; i++) {
-      const file = photoFiles[i];
-      if (file && typeof file === "object" && "arrayBuffer" in file && file.size > 0) {
+    const validFiles = photoFiles
+      .map((file, i) => ({ file, i }))
+      .filter(({ file }) => file && typeof file === "object" && "arrayBuffer" in file && file.size > 0);
+
+    photosToCreate = await Promise.all(
+      validFiles.map(async ({ file, i }) => {
         const publicUrl = await uploadImage(file, i);
-        photosToCreate.push({
+        return {
           url: publicUrl,
           alt: `${name} ${i + 1}`,
-          isPrimary: i === 0, // First one is primary by default
+          isPrimary: i === 0,
           position: i,
-        });
-      }
-    }
+        };
+      })
+    );
   }
 
   if (photosToCreate.length > 0) {
@@ -1073,7 +1194,7 @@ export async function createProductAction(formData: FormData) {
     await prisma.product.create({ data: createData });
   }
 
-  revalidatePath("/mod");
+  revalidateCatalogCaches();
 }
 
 export async function addNewTypeAction(typeName: string) {
@@ -1082,7 +1203,7 @@ export async function addNewTypeAction(typeName: string) {
   const userIsAdmin = await isAdmin(session.user.email);
   if (!userIsAdmin) throw new Error("Forbidden");
 
-  const name = typeName.trim();
+  const name = formatTypeName(typeName);
   if (!name) throw new Error("Type name cannot be empty");
 
   const type = await prisma.type.upsert({
@@ -1090,6 +1211,7 @@ export async function addNewTypeAction(typeName: string) {
     update: {},
     create: { name },
   });
+  revalidateCatalogCaches();
   return type.name;
 }
 
@@ -1100,14 +1222,14 @@ export async function editTypeAction(oldName: string, newName: string) {
   if (!userIsAdmin) throw new Error("Forbidden");
 
   const oldN = oldName.trim();
-  const newN = newName.trim();
+  const newN = formatTypeName(newName);
   if (!newN) throw new Error("New type name cannot be empty");
 
   await prisma.type.update({
     where: { name: oldN },
     data: { name: newN },
   });
-  revalidatePath("/mod");
+  revalidateCatalogCaches();
 }
 
 export async function deleteTypeAction(typeName: string) {
@@ -1117,10 +1239,10 @@ export async function deleteTypeAction(typeName: string) {
   if (!userIsAdmin) throw new Error("Forbidden");
 
   const name = typeName.trim();
-  await prisma.type.delete({
+  await prisma.type.deleteMany({
     where: { name },
   });
-  revalidatePath("/mod");
+  revalidateCatalogCaches();
 }
 
 export async function editTagAction(oldName: string, newName: string) {
@@ -1133,11 +1255,26 @@ export async function editTagAction(oldName: string, newName: string) {
   const newN = newName.trim().toUpperCase().replace(/\s+/g, "_");
   if (!newN) throw new Error("New tag name cannot be empty");
 
-  await prisma.product.updateMany({
-    where: { tag: oldN },
-    data: { tag: newN },
+  const products = await prisma.product.findMany({
+    where: { removedAt: null, tag: { contains: oldN, mode: "insensitive" } },
+    select: { id: true, tag: true },
   });
-  revalidatePath("/mod");
+
+  await Promise.all(
+    products.map((p) => {
+      const parts = splitTags(p.tag);
+      const hasOld = parts.some((t) => t.toLowerCase() === oldN.toLowerCase());
+      if (!hasOld) return Promise.resolve();
+      const updated = Array.from(
+        new Set(parts.map((t) => (t.toLowerCase() === oldN.toLowerCase() ? newN : t)))
+      );
+      return prisma.product.update({
+        where: { id: p.id },
+        data: { tag: updated.length > 0 ? updated.join(", ") : null },
+      });
+    })
+  );
+  revalidateCatalogCaches();
 }
 
 export async function deleteTagAction(tagName: string) {
@@ -1147,11 +1284,23 @@ export async function deleteTagAction(tagName: string) {
   if (!userIsAdmin) throw new Error("Forbidden");
 
   const name = tagName.trim();
-  await prisma.product.updateMany({
-    where: { tag: name },
-    data: { tag: null },
+  const products = await prisma.product.findMany({
+    where: { removedAt: null, tag: { contains: name, mode: "insensitive" } },
+    select: { id: true, tag: true },
   });
-  revalidatePath("/mod");
+
+  await Promise.all(
+    products.map((p) => {
+      const parts = splitTags(p.tag);
+      const remaining = parts.filter((t) => t.toLowerCase() !== name.toLowerCase());
+      if (remaining.length === parts.length) return Promise.resolve();
+      return prisma.product.update({
+        where: { id: p.id },
+        data: { tag: remaining.length > 0 ? remaining.join(", ") : null },
+      });
+    })
+  );
+  revalidateCatalogCaches();
 }
 
 export async function addNewBrandAction(brandName: string) {
@@ -1168,6 +1317,7 @@ export async function addNewBrandAction(brandName: string) {
     update: {},
     create: { name },
   });
+  revalidateCatalogCaches();
   return brand.name;
 }
 
@@ -1185,7 +1335,7 @@ export async function editBrandAction(oldName: string, newName: string) {
     where: { name: oldN },
     data: { name: newN },
   });
-  revalidatePath("/mod");
+  revalidateCatalogCaches();
 }
 
 export async function deleteBrandAction(brandName: string) {
@@ -1195,10 +1345,10 @@ export async function deleteBrandAction(brandName: string) {
   if (!userIsAdmin) throw new Error("Forbidden");
 
   const name = brandName.trim();
-  await prisma.brand.delete({
+  await prisma.brand.deleteMany({
     where: { name },
   });
-  revalidatePath("/mod");
+  revalidateCatalogCaches();
 }
 
 export async function addNewCaliberAction(caliberName: string) {
@@ -1215,6 +1365,7 @@ export async function addNewCaliberAction(caliberName: string) {
     update: {},
     create: { name },
   });
+  revalidateCatalogCaches();
   return caliber.name;
 }
 
@@ -1232,7 +1383,7 @@ export async function editCaliberAction(oldName: string, newName: string) {
     where: { name: oldN },
     data: { name: newN },
   });
-  revalidatePath("/mod");
+  revalidateCatalogCaches();
 }
 
 export async function deleteCaliberAction(caliberName: string) {
@@ -1242,10 +1393,10 @@ export async function deleteCaliberAction(caliberName: string) {
   if (!userIsAdmin) throw new Error("Forbidden");
 
   const name = caliberName.trim();
-  await prisma.caliber.delete({
+  await prisma.caliber.deleteMany({
     where: { name },
   });
-  revalidatePath("/mod");
+  revalidateCatalogCaches();
 }
 
 export async function addNewCategoryAction(categoryName: string) {
@@ -1262,6 +1413,7 @@ export async function addNewCategoryAction(categoryName: string) {
     update: {},
     create: { name },
   });
+  revalidateCatalogCaches();
   return category.name;
 }
 
@@ -1279,7 +1431,7 @@ export async function editCategoryAction(oldName: string, newName: string) {
     where: { name: oldN },
     data: { name: newN },
   });
-  revalidatePath("/mod");
+  revalidateCatalogCaches();
 }
 
 export async function deleteCategoryAction(categoryName: string) {
@@ -1289,10 +1441,10 @@ export async function deleteCategoryAction(categoryName: string) {
   if (!userIsAdmin) throw new Error("Forbidden");
 
   const name = categoryName.trim();
-  await prisma.category.delete({
+  await prisma.category.deleteMany({
     where: { name },
   });
-  revalidatePath("/mod");
+  revalidateCatalogCaches();
 }
 
 

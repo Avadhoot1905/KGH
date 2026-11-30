@@ -1,6 +1,6 @@
 "use client";
 
-import { ProductListItem } from "@/actions/products";
+import { ProductListItem, getAdminCatalogOverview, type AdminCatalogOverview } from "@/actions/products";
 import { getAdminOrders, updateOrderStatus, getAdminUsers, updateOrderTracking } from "@/actions/profile";
 import { 
   getAllFeedbacks, 
@@ -11,7 +11,9 @@ import {
 } from "@/actions/feedbackAndReturns";
 import { ReturnStatus } from "@prisma/client";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import CatalogAttributeManager from "@/app/components1/CatalogAttributeManager";
 
 const AdminSearchBar = dynamic(() => import("@/app/components1/AdminSearchBar"), {
   ssr: false,
@@ -35,6 +37,7 @@ const AdminAppointmentsButton = dynamic(() => import("@/app/components1/AdminApp
 
 type AdminProductsClientProps = {
   products: ProductListItem[];
+  initialCatalogOverview?: AdminCatalogOverview;
 };
 
 function ReturnCountdownTimer({ createdAt }: { createdAt: Date | string }) {
@@ -83,7 +86,21 @@ type AdminOrderSummary = {
   carrier?: string;
 };
 
-export default function AdminProductsClient({ products }: AdminProductsClientProps) {
+export default function AdminProductsClient({ products, initialCatalogOverview }: AdminProductsClientProps) {
+  const router = useRouter();
+  const [catalogOverview, setCatalogOverview] = useState<AdminCatalogOverview | undefined>(initialCatalogOverview);
+  const [showAttributeManager, setShowAttributeManager] = useState(false);
+
+  const refreshCatalogOverview = useCallback(async () => {
+    try {
+      const updated = await getAdminCatalogOverview();
+      setCatalogOverview(updated);
+    } catch (err) {
+      console.error("Failed to refresh catalog metadata:", err);
+    }
+    router.refresh();
+  }, [router]);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [stockFilter, setStockFilter] = useState<
     "ALL" | "LOW" | "OUT" | "ABOUT_OUT"
@@ -593,9 +610,37 @@ export default function AdminProductsClient({ products }: AdminProductsClientPro
   <option value="PHOTOS">Missing Photos</option>
   <option value="DESCRIPTION">Missing Description</option>
 </select>
-          <AdminCreateProduct buttonClassName="px-3 py-1.5 rounded bg-red-600 text-white text-sm border border-red-600 hover:bg-red-700 transition-colors" />
+          <button
+            type="button"
+            onClick={() => {
+              if (!catalogOverview) {
+                void refreshCatalogOverview();
+              }
+              setShowAttributeManager((prev) => !prev);
+            }}
+            className={`px-3 py-1.5 rounded text-sm font-medium border transition-colors cursor-pointer ${
+              showAttributeManager
+                ? "bg-[#2a2a2a] border-red-500 text-white"
+                : "bg-[#1a1a1a] border-[#333] text-gray-200 hover:bg-[#252525]"
+            }`}
+          >
+            Manage Categories &amp; Tags
+          </button>
+          <AdminCreateProduct
+            buttonClassName="px-3 py-1.5 rounded bg-red-600 text-white text-sm border border-red-600 hover:bg-red-700 transition-colors"
+            catalogOverview={catalogOverview}
+            onCatalogChanged={() => void refreshCatalogOverview()}
+          />
         </div>
       </div>
+
+      {showAttributeManager && catalogOverview && (
+        <CatalogAttributeManager
+          overview={catalogOverview}
+          onUpdated={refreshCatalogOverview}
+          onClose={() => setShowAttributeManager(false)}
+        />
+      )}
 
       {/* Products Section */}
       {products && products.length === 0 ? (
@@ -613,7 +658,12 @@ export default function AdminProductsClient({ products }: AdminProductsClientPro
       ) : (
         <div className="flex flex-col gap-8">
           {paginatedProducts.map((product) => (
-            <AdminProductCard key={product.id} product={product} />
+            <AdminProductCard
+              key={product.id}
+              product={product}
+              catalogOverview={catalogOverview}
+              onCatalogChanged={() => void refreshCatalogOverview()}
+            />
           ))}
 
           {/* Pagination Controls */}

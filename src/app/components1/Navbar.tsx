@@ -29,11 +29,13 @@ export default function Navbar() {
   return (
     <header
       className="
-        bg-black text-white
+        sticky top-0 z-40
+        bg-black/95 backdrop-blur-md text-white
+        border-b border-white/10
         flex flex-col md:flex-row
         md:items-center md:justify-between
-        px-4 md:px-8 py-4
-        gap-4
+        px-4 md:px-8 py-2.5 md:py-4
+        gap-2.5 md:gap-4
       "
     >
       {/* LOGO */}

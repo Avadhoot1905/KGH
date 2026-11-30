@@ -6,12 +6,7 @@ import { ProductListItem } from "@/actions/products";
 import { 
   updateProductAction, 
   deleteProductAction, 
-  getAllProductsForSelector,
-  getAllBrandsForSelector,
-  getAllTypesForSelector,
-  getAllCalibersForSelector,
-  getAllCategoriesForSelector,
-  getAllTagsForSelector,
+  getAdminCatalogOverview,
   addNewTagAction,
   addNewTypeAction,
   editTypeAction,
@@ -26,14 +21,18 @@ import {
   deleteCaliberAction,
   addNewCategoryAction,
   editCategoryAction,
-  deleteCategoryAction
+  deleteCategoryAction,
+  type AdminCatalogOverview,
 } from "@/actions/products";
+import { compressProductImage } from "@/lib/imageCompression";
 import { useRouter } from "next/navigation";
 import RelatedProductsSelector from "./RelatedProductsSelector";
 import ManageableAutocompleteInput from "./ManageableAutocompleteInput";
 
 type AdminProductCardProps = {
   product: ProductListItem;
+  catalogOverview?: AdminCatalogOverview;
+  onCatalogChanged?: () => void;
 };
 
 type ManageablePhoto = {
@@ -44,7 +43,7 @@ type ManageablePhoto = {
   position: number;
 };
 
-export default function AdminProductCard({ product }: AdminProductCardProps) {
+export default function AdminProductCard({ product, catalogOverview, onCatalogChanged }: AdminProductCardProps) {
   const primaryPhoto = product.photos.find((p) => p.isPrimary) ?? product.photos[0];
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -57,42 +56,45 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
   const [deleteCountdown, setDeleteCountdown] = useState<number | null>(null);
   const deleteTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [allProducts, setAllProducts] = useState<{ id: string; name: string }[]>(
-    []
+    catalogOverview?.products ?? []
   );
   const [selectedRelatedIds, setSelectedRelatedIds] = useState<string[]>(
     product.relatedProducts?.map((p) => p.id) || []
   );
   const [loadingProducts, setLoadingProducts] = useState(false);
-  const [brands, setBrands] = useState<string[]>([]);
-  const [types, setTypes] = useState<string[]>([]);
-  const [calibers, setCalibers] = useState<string[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
-  const [tags, setTags] = useState<string[]>([]);
+  const [brands, setBrands] = useState<string[]>(catalogOverview?.brands.map((b) => b.name) ?? []);
+  const [types, setTypes] = useState<string[]>(catalogOverview?.types.map((t) => t.name) ?? []);
+  const [calibers, setCalibers] = useState<string[]>(catalogOverview?.calibers.map((c) => c.name) ?? []);
+  const [categories, setCategories] = useState<string[]>(catalogOverview?.categories.map((c) => c.name) ?? []);
+  const [tags, setTags] = useState<string[]>(catalogOverview?.tags.map((t) => t.name) ?? []);
   
   // Stateful photo list for editing
   const [photos, setPhotos] = useState<ManageablePhoto[]>([]);
   const [replacingIndex, setReplacingIndex] = useState<number | null>(null);
 
-  const [optionsLoaded, setOptionsLoaded] = useState(false);
+  const [optionsLoaded, setOptionsLoaded] = useState(Boolean(catalogOverview));
 
-  async function loadMetadataOptions() {
-    if (optionsLoaded || loadingProducts) return;
+  async function loadMetadataOptions(force: boolean = false) {
+    if (!force && catalogOverview) {
+      setAllProducts(catalogOverview.products);
+      setBrands(catalogOverview.brands.map((b) => b.name));
+      setTypes(catalogOverview.types.map((t) => t.name));
+      setCalibers(catalogOverview.calibers.map((c) => c.name));
+      setCategories(catalogOverview.categories.map((c) => c.name));
+      setTags(catalogOverview.tags.map((t) => t.name));
+      setOptionsLoaded(true);
+      return;
+    }
+    if ((optionsLoaded && !force) || loadingProducts) return;
     setLoadingProducts(true);
     try {
-      const [productsData, brandsData, typesData, calibersData, categoriesData, tagsData] = await Promise.all([
-        getAllProductsForSelector(),
-        getAllBrandsForSelector(),
-        getAllTypesForSelector(),
-        getAllCalibersForSelector(),
-        getAllCategoriesForSelector(),
-        getAllTagsForSelector(),
-      ]);
-      setAllProducts(productsData);
-      setBrands(brandsData);
-      setTypes(typesData);
-      setCalibers(calibersData);
-      setCategories(categoriesData);
-      setTags(tagsData);
+      const overview = await getAdminCatalogOverview();
+      setAllProducts(overview.products);
+      setBrands(overview.brands.map((b) => b.name));
+      setTypes(overview.types.map((t) => t.name));
+      setCalibers(overview.calibers.map((c) => c.name));
+      setCategories(overview.categories.map((c) => c.name));
+      setTags(overview.tags.map((t) => t.name));
       setOptionsLoaded(true);
     } catch {
       setError("Failed to load metadata options");
@@ -123,17 +125,20 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
   async function handleEditTag(oldTag: string, newTag: string) {
     await editTagAction(oldTag, newTag);
     setTags((prev) => prev.map((t) => (t === oldTag ? newTag : t)).sort());
+    onCatalogChanged?.();
   }
 
   async function handleDeleteTag(tagToDelete: string) {
     await deleteTagAction(tagToDelete);
     setTags((prev) => prev.filter((t) => t !== tagToDelete));
+    onCatalogChanged?.();
   }
 
   async function handleAddNewType(typeName: string) {
     try {
       const createdType = await addNewTypeAction(typeName);
       setTypes((prev) => [...prev, createdType].sort());
+      onCatalogChanged?.();
       return createdType;
     } catch (error) {
       console.error("Failed to add new type:", error);
@@ -144,17 +149,20 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
   async function handleEditType(oldType: string, newType: string) {
     await editTypeAction(oldType, newType);
     setTypes((prev) => prev.map((t) => (t === oldType ? newType : t)).sort());
+    onCatalogChanged?.();
   }
 
   async function handleDeleteType(typeToDelete: string) {
     await deleteTypeAction(typeToDelete);
     setTypes((prev) => prev.filter((t) => t !== typeToDelete));
+    onCatalogChanged?.();
   }
 
   async function handleAddNewBrand(brandName: string) {
     try {
       const createdBrand = await addNewBrandAction(brandName);
       setBrands((prev) => [...prev, createdBrand].sort());
+      onCatalogChanged?.();
       return createdBrand;
     } catch (error) {
       console.error("Failed to add new brand:", error);
@@ -165,17 +173,20 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
   async function handleEditBrand(oldBrand: string, newBrand: string) {
     await editBrandAction(oldBrand, newBrand);
     setBrands((prev) => prev.map((b) => (b === oldBrand ? newBrand : b)).sort());
+    onCatalogChanged?.();
   }
 
   async function handleDeleteBrand(brandToDelete: string) {
     await deleteBrandAction(brandToDelete);
     setBrands((prev) => prev.filter((b) => b !== brandToDelete));
+    onCatalogChanged?.();
   }
 
   async function handleAddNewCaliber(caliberName: string) {
     try {
       const createdCaliber = await addNewCaliberAction(caliberName);
       setCalibers((prev) => [...prev, createdCaliber].sort());
+      onCatalogChanged?.();
       return createdCaliber;
     } catch (error) {
       console.error("Failed to add new caliber:", error);
@@ -186,17 +197,20 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
   async function handleEditCaliber(oldCaliber: string, newCaliber: string) {
     await editCaliberAction(oldCaliber, newCaliber);
     setCalibers((prev) => prev.map((c) => (c === oldCaliber ? newCaliber : c)).sort());
+    onCatalogChanged?.();
   }
 
   async function handleDeleteCaliber(caliberToDelete: string) {
     await deleteCaliberAction(caliberToDelete);
     setCalibers((prev) => prev.filter((c) => c !== caliberToDelete));
+    onCatalogChanged?.();
   }
 
   async function handleAddNewCategory(categoryName: string) {
     try {
       const createdCategory = await addNewCategoryAction(categoryName);
       setCategories((prev) => [...prev, createdCategory].sort());
+      onCatalogChanged?.();
       return createdCategory;
     } catch (error) {
       console.error("Failed to add new category:", error);
@@ -207,11 +221,13 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
   async function handleEditCategory(oldCategory: string, newCategory: string) {
     await editCategoryAction(oldCategory, newCategory);
     setCategories((prev) => prev.map((c) => (c === oldCategory ? newCategory : c)).sort());
+    onCatalogChanged?.();
   }
 
   async function handleDeleteCategory(categoryToDelete: string) {
     await deleteCategoryAction(categoryToDelete);
     setCategories((prev) => prev.filter((c) => c !== categoryToDelete));
+    onCatalogChanged?.();
   }
 
   const [isDeletedOptimistic, setIsDeletedOptimistic] = useState(false);
@@ -265,21 +281,26 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
 
 
 
-  const handleAddPhotos = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAddPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (files) {
-      const newPhotos: ManageablePhoto[] = Array.from(files).map((file, idx) => ({
-        url: URL.createObjectURL(file),
-        file,
-        isPrimary: false,
-        position: photos.length + idx,
-      }));
+    if (files && files.length > 0) {
+      const compressedFiles = await Promise.all(
+        Array.from(files).map((file) => compressProductImage(file))
+      );
+      setPhotos((prev) => {
+        const newPhotos: ManageablePhoto[] = compressedFiles.map((file, idx) => ({
+          url: URL.createObjectURL(file),
+          file,
+          isPrimary: false,
+          position: prev.length + idx,
+        }));
 
-      const updated = [...photos, ...newPhotos];
-      if (!updated.some((p) => p.isPrimary) && updated.length > 0) {
-        updated[0].isPrimary = true;
-      }
-      setPhotos(updated.map((p, idx) => ({ ...p, position: idx })));
+        const updated = [...prev, ...newPhotos];
+        if (!updated.some((p) => p.isPrimary) && updated.length > 0) {
+          updated[0].isPrimary = true;
+        }
+        return updated.map((p, idx) => ({ ...p, position: idx }));
+      });
     }
     if (e.target) e.target.value = "";
   };
@@ -291,13 +312,15 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
     }, 50);
   };
 
-  const handleReplaceFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file && replacingIndex !== null) {
+  const handleReplaceFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    const targetIdx = replacingIndex;
+    if (rawFile && targetIdx !== null) {
+      const file = await compressProductImage(rawFile);
       const url = URL.createObjectURL(file);
       setPhotos((prev) =>
         prev.map((p, idx) =>
-          idx === replacingIndex
+          idx === targetIdx
             ? { ...p, file, url, id: undefined } // Remove id so it gets treated as a new upload
             : p
         )
@@ -393,6 +416,7 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
     try {
       await updateProductAction(product.id, formData);
       dialogRef.current?.close();
+      onCatalogChanged?.();
       router.refresh();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to update product");
@@ -616,24 +640,24 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
             </div>
 
             <label className="flex flex-col gap-1">
-              <span className="text-sm text-gray-600">Name</span>
-              <input name="name" defaultValue={product.name} className="border rounded px-2 py-1.5 bg-[#111]" />
+              <span className="text-sm text-gray-300">Name</span>
+              <input name="name" defaultValue={product.name} className="border border-[#333] rounded px-2 py-1.5 bg-[#111] text-white" />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-sm text-gray-600">Price</span>
-              <input name="price" type="number" step="0.01" defaultValue={product.price} className="border rounded px-2 py-1.5 bg-[#111]" />
+              <span className="text-sm text-gray-300">Price</span>
+              <input name="price" type="number" step="0.01" defaultValue={product.price} className="border border-[#333] rounded px-2 py-1.5 bg-[#111] text-white" />
             </label>
             <label className="flex flex-col gap-1 md:col-span-2">
-              <span className="text-sm text-gray-600">Description</span>
-              <textarea name="description" defaultValue={product.description} className="border rounded px-2 py-1.5 min-h-24 bg-[#111]" />
+              <span className="text-sm text-gray-300">Description</span>
+              <textarea name="description" defaultValue={product.description} className="border border-[#333] rounded px-2 py-1.5 min-h-24 bg-[#111] text-white" />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-sm text-gray-600">Quantity</span>
-              <input name="quantity" type="number" defaultValue={product.quantity} className="border rounded px-2 py-1.5 bg-[#111]" />
+              <span className="text-sm text-gray-300">Quantity</span>
+              <input name="quantity" type="number" defaultValue={product.quantity} className="border border-[#333] rounded px-2 py-1.5 bg-[#111] text-white" />
             </label>
             <label className="flex items-center gap-2 mt-6">
-              <input name="licenseRequired" type="checkbox" defaultChecked={product.licenseRequired} />
-              <span className="text-sm text-gray-700">License Required</span>
+              <input name="licenseRequired" type="checkbox" defaultChecked={product.licenseRequired} className="accent-red-600" />
+              <span className="text-sm text-gray-300">License Required</span>
             </label>
             <ManageableAutocompleteInput
               name="tag"
@@ -666,6 +690,7 @@ export default function AdminProductCard({ product }: AdminProductCardProps) {
               onAddNew={handleAddNewType}
               onEdit={handleEditType}
               onDelete={handleDeleteType}
+              textTransform="titlecase"
             />
             <ManageableAutocompleteInput
               name="caliberName"

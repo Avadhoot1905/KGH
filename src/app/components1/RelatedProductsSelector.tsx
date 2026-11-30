@@ -59,7 +59,7 @@ export default function RelatedProductsSelector({
 
   return (
     <div className="flex flex-col gap-1 relative" ref={dropdownRef}>
-      <span className="text-sm text-gray-600 dark:text-gray-300">Related Products</span>
+      <span className="text-sm text-gray-300">Related Products</span>
       
       {/* Input Field with Search */}
       <div className="relative">
@@ -69,10 +69,10 @@ export default function RelatedProductsSelector({
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           onFocus={() => setIsOpen(true)}
-          className="w-full border rounded px-2 py-1.5 bg-[#222] text-white border-[#333] placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-gray-500"
+          className="w-full border rounded px-2 py-1.5 bg-[#111] text-white border-[#333] placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-red-600"
         />
         {selectedProducts.length > 0 && (
-          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-gray-500 dark:text-gray-400">
+          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-gray-400">
             {selectedProducts.length} selected
           </span>
         )}
@@ -84,7 +84,7 @@ export default function RelatedProductsSelector({
           {selectedProducts.map((product) => (
             <span
               key={product.id}
-              className="inline-flex items-center gap-1 px-2 py-0.5 bg-gray-200 dark:bg-[#333] rounded text-sm text-black dark:text-white"
+              className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#333] rounded text-sm text-white"
             >
               <span className="truncate max-w-[200px]">{product.name}</span>
               <button
@@ -93,7 +93,7 @@ export default function RelatedProductsSelector({
                   e.stopPropagation();
                   removeProduct(product.id);
                 }}
-                className="text-gray-600 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 font-bold"
+                className="text-gray-300 hover:text-red-400 font-bold"
               >
                 ×
               </button>
@@ -104,24 +104,24 @@ export default function RelatedProductsSelector({
 
       {/* Dropdown */}
       {isOpen && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-[#222] border border-[#333] rounded shadow-lg z-50 max-h-64 overflow-y-auto text-white">
+        <div className="absolute top-full left-0 right-0 mt-1 bg-[#111] border border-[#333] rounded shadow-lg z-50 max-h-64 overflow-y-auto text-white">
           {filteredProducts.length === 0 ? (
-            <div className="p-3 text-sm text-gray-500 dark:text-gray-400 text-center">
+            <div className="p-3 text-sm text-gray-400 text-center">
               {searchTerm ? "No products found" : "No products available"}
             </div>
           ) : (
             filteredProducts.map((product) => (
               <label
                 key={product.id}
-                className="flex items-center gap-2 px-3 py-2 hover:bg-[#222] dark:hover:bg-[#222] cursor-pointer text-sm"
+                className="flex items-center gap-2 px-3 py-2 hover:bg-[#222] cursor-pointer text-sm"
               >
                 <input
                   type="checkbox"
                   checked={selectedIds.includes(product.id)}
                   onChange={() => toggleProduct(product.id)}
-                  className="accent-black dark:accent-white"
+                  className="accent-red-600"
                 />
-                <span className="text-black dark:text-white">{product.name}</span>
+                <span className="text-white">{product.name}</span>
               </label>
             ))
           )}

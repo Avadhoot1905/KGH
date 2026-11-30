@@ -15,9 +15,23 @@ type ManageableAutocompleteInputProps = {
   onDelete?: (val: string) => Promise<unknown>;
   onLoadOptions?: () => void;
   className?: string;
-  textTransform?: "uppercase" | "none";
+  textTransform?: "uppercase" | "titlecase" | "none";
   multiSelect?: boolean;
 };
+
+function transformTextValue(raw: string, mode: "uppercase" | "titlecase" | "none"): string {
+  const trimmed = raw.trim();
+  if (mode === "uppercase") {
+    return trimmed.toUpperCase().replace(/\s+/g, "_");
+  }
+  if (mode === "titlecase") {
+    return trimmed
+      .replace(/\s+/g, " ")
+      .toLowerCase()
+      .replace(/(^|\s)\S/g, (ch) => ch.toUpperCase());
+  }
+  return trimmed;
+}
 
 export default function ManageableAutocompleteInput({
   name,
@@ -56,9 +70,9 @@ export default function ManageableAutocompleteInput({
 
   useEffect(() => {
     const activeQuery = getActiveQuery(value);
-    const checkValue = textTransform === "uppercase" ? activeQuery.toUpperCase().replace(/\s+/g, "_") : activeQuery;
+    const checkValue = transformTextValue(activeQuery, textTransform);
     
-    if (checkValue.trim() === "") {
+    if (checkValue === "") {
       setFilteredOptions(options);
       setIsNewOption(false);
     } else {
@@ -119,10 +133,7 @@ export default function ManageableAutocompleteInput({
 
   const handleAddNew = async () => {
     const activeQuery = getActiveQuery(value);
-    let finalValue = activeQuery.trim();
-    if (textTransform === "uppercase") {
-      finalValue = finalValue.toUpperCase().replace(/\s+/g, "_");
-    }
+    const finalValue = transformTextValue(activeQuery, textTransform);
     if (!finalValue || !onAddNew) return;
 
     // Check if the option exists with same spelling (case-insensitive)
@@ -158,10 +169,7 @@ export default function ManageableAutocompleteInput({
     const newName = prompt(`Rename "${option}" to:`, option);
     if (!newName || newName.trim() === "" || newName.trim() === option) return;
 
-    let finalNewName = newName.trim();
-    if (textTransform === "uppercase") {
-      finalNewName = finalNewName.toUpperCase().replace(/\s+/g, "_");
-    }
+    const finalNewName = transformTextValue(newName, textTransform);
 
     setIsProcessing(true);
     try {
@@ -178,6 +186,7 @@ export default function ManageableAutocompleteInput({
   };
 
   const handleDelete = async (option: string, e: React.MouseEvent) => {
+    e.preventDefault();
     e.stopPropagation();
     if (!onDelete) return;
 
@@ -186,7 +195,13 @@ export default function ManageableAutocompleteInput({
     setIsProcessing(true);
     try {
       await onDelete(option);
-      if (value === option) {
+      if (multiSelect) {
+        const remaining = value
+          .split(",")
+          .map((p) => p.trim())
+          .filter((p) => p && p.toLowerCase() !== option.toLowerCase());
+        setValue(remaining.join(", "));
+      } else if (value.trim().toLowerCase() === option.toLowerCase()) {
         setValue("");
       }
       if (onLoadOptions) onLoadOptions();
@@ -230,10 +245,11 @@ export default function ManageableAutocompleteInput({
   };
 
   return (
-    <label className={`flex flex-col gap-1 relative ${className}`}>
-      <span className="text-sm text-gray-600 dark:text-gray-300">{label}</span>
+    <div className={`flex flex-col gap-1 relative ${className}`}>
+      <label htmlFor={`attr-${name}`} className="text-sm text-gray-300">{label}</label>
       <div className="relative flex items-center">
         <input
+          id={`attr-${name}`}
           ref={inputRef}
           name={name}
           value={value}
@@ -243,11 +259,12 @@ export default function ManageableAutocompleteInput({
           placeholder={placeholder}
           required={required}
           autoComplete="off"
-          className="border rounded px-2 py-1.5 bg-white dark:bg-[#111] text-black dark:text-white border-gray-300 dark:border-[#333] flex-1 pr-10"
+          className="border rounded px-2 py-1.5 bg-[#111] text-white border-[#333] flex-1 pr-10"
         />
         {isNewOption && onAddNew && (
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleAddNew}
             disabled={isProcessing}
             className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center bg-green-600 hover:bg-green-700 text-white rounded text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
@@ -261,15 +278,16 @@ export default function ManageableAutocompleteInput({
       {showDropdown && filteredOptions.length > 0 && (
         <div
           ref={dropdownRef}
-          className="absolute top-full left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-white dark:bg-[#111] border border-gray-300 dark:border-[#333] rounded shadow-lg z-50"
+          className="absolute top-full left-0 right-0 mt-1 max-h-48 overflow-y-auto bg-[#111] border border-[#333] rounded shadow-lg z-50"
         >
           {filteredOptions.map((option, index) => (
             <div
-              key={index}
-              className={`px-3 py-2 cursor-pointer text-black dark:text-white text-sm flex items-center justify-between ${
+              key={option}
+              onMouseDown={(e) => e.preventDefault()}
+              className={`px-3 py-2 cursor-pointer text-white text-sm flex items-center justify-between ${
                 index === highlightedIndex
-                  ? "bg-red-600/20 text-red-500 font-medium"
-                  : "hover:bg-gray-100 dark:hover:bg-[#222]"
+                  ? "bg-red-600/20 text-red-400 font-medium"
+                  : "hover:bg-[#222]"
               }`}
               onClick={() => handleSelectOption(option)}
             >
@@ -279,20 +297,28 @@ export default function ManageableAutocompleteInput({
                   <button
                     type="button"
                     title="Edit"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
                     onClick={(e) => handleEdit(option, e)}
-                    className="p-1 hover:text-blue-500 rounded text-gray-500 hover:bg-gray-200 dark:hover:bg-[#333] transition-colors"
+                    className="p-1.5 hover:text-blue-400 rounded text-gray-400 hover:bg-[#333] transition-colors cursor-pointer"
                   >
-                    <FiEdit2 size={12} />
+                    <FiEdit2 size={13} />
                   </button>
                 )}
                 {onDelete && (
                   <button
                     type="button"
                     title="Delete"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
                     onClick={(e) => handleDelete(option, e)}
-                    className="p-1 hover:text-red-500 rounded text-gray-500 hover:bg-gray-200 dark:hover:bg-[#333] transition-colors"
+                    className="p-1.5 hover:text-red-500 rounded text-gray-400 hover:bg-[#333] transition-colors cursor-pointer"
                   >
-                    <FiTrash2 size={12} />
+                    <FiTrash2 size={13} />
                   </button>
                 )}
               </div>
@@ -302,10 +328,10 @@ export default function ManageableAutocompleteInput({
       )}
 
       {isNewOption && onAddNew && showDropdown && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded p-2 text-xs text-amber-800 dark:text-amber-200 z-40">
+        <div className="absolute top-full left-0 right-0 mt-1 bg-amber-950/90 border border-amber-700 rounded p-2 text-xs text-amber-200 z-40">
           <strong>&quot;{getActiveQuery(value).trim()}&quot;</strong> is new. Click the <strong>+</strong> button or press Enter to add it.
         </div>
       )}
-    </label>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import Image from "next/image";
 import { FaChevronLeft, FaChevronRight } from "react-icons/fa";
 
@@ -24,6 +24,13 @@ export default function ProductCardGallery({
   height = "200px",
 }: ProductCardGalleryProps) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [mountedAll, setMountedAll] = useState(false);
+
+  const warmAllPhotos = useCallback(() => {
+    if (!mountedAll && photos && photos.length > 1) {
+      setMountedAll(true);
+    }
+  }, [mountedAll, photos]);
 
   if (!photos || photos.length === 0) {
     return (
@@ -36,30 +43,54 @@ export default function ProductCardGallery({
     );
   }
 
-  const activePhoto = photos[activeIndex] || photos[0];
-
   const handleNext = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    warmAllPhotos();
     setActiveIndex((prev) => (prev + 1) % photos.length);
   };
 
   const handlePrev = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    warmAllPhotos();
     setActiveIndex((prev) => (prev - 1 + photos.length) % photos.length);
   };
 
+  // Before interaction, render primary + preloaded 2nd photo so first click is instant;
+  // on hover/touch/click, mount remaining slides so every subsequent click is 0ms.
+  const slidesToRender = mountedAll
+    ? photos
+    : photos.slice(0, Math.min(2, photos.length));
+
   return (
-    <div className="relative w-full overflow-hidden rounded-lg group" style={{ height }}>
-      <Image
-        src={activePhoto.url}
-        alt={activePhoto.alt ?? productName}
-        fill
-        quality={85}
-        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 33vw, 280px"
-        className="object-contain p-2 transition-transform duration-300 hover:scale-105"
-      />
+    <div
+      className="relative w-full overflow-hidden rounded-lg group"
+      style={{ height }}
+      onMouseEnter={warmAllPhotos}
+      onTouchStart={warmAllPhotos}
+    >
+      {slidesToRender.map((photo, idx) => {
+        const isActive = idx === activeIndex;
+        return (
+          <div
+            key={photo.id || idx}
+            aria-hidden={!isActive}
+            className={`absolute inset-0 ${isActive ? "opacity-100 z-[1]" : "opacity-0 z-0 pointer-events-none"}`}
+          >
+            <Image
+              src={photo.url}
+              alt={photo.alt ?? productName}
+              fill
+              loading="eager"
+              decoding="sync"
+              quality={85}
+              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 33vw, 280px"
+              className="object-contain p-2 transition-transform duration-300 hover:scale-105"
+            />
+          </div>
+        );
+      })}
 
       {/* Navigation Arrows */}
       {photos.length > 1 && (

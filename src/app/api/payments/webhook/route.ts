@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import crypto from 'crypto';
 
@@ -148,6 +149,7 @@ async function handlePaymentCaptured(payload: unknown, eventPayload: string) {
       ),
     ]);
 
+    revalidateTag('products');
     console.log(`Payment captured successfully for order: ${order.id}`);
 
     // TODO: Add post-payment actions here:
